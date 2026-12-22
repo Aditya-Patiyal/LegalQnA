@@ -785,7 +785,8 @@ async function bootstrap() {
     bindFileLabel(byId('upload-form'));
     if (state.session) loadChatHistory(byId('dashboard-chat-messages'), null);
     bindClearChat(byId('dashboard-chat-messages'), () => null);
-    await loadDocuments();
+    // Not awaited: the page must work while a sleeping backend wakes up.
+    loadDocuments();
     document.getElementById('upload-form')?.addEventListener('submit', (e) => handleUpload(e, 'upload-status'));
     document.getElementById('dashboard-ask-form')?.addEventListener('submit', (e) =>
       handleAsk(e, { messagesId: 'dashboard-chat-messages', inputId: 'dashboard-question', lawOnly: true }));
@@ -825,8 +826,11 @@ async function bootstrap() {
     }
     const select = byId('chat-document-select');
     const showChat = () => loadChatHistory(byId('chat-messages'), select.value);
-    await loadDocuments('chat-document-select');
-    if (state.session) showChat();
+    // Not awaited: the page must work while a sleeping backend wakes up. If a question
+    // was asked meanwhile, leave that chat on screen.
+    loadDocuments('chat-document-select').then(() => {
+      if (state.session && historyRequest === 0) showChat();
+    });
     select.addEventListener('change', showChat);
     bindClearChat(byId('chat-messages'), () => select.value);
     document.getElementById('chat-ask-form')?.addEventListener('submit', (e) =>
