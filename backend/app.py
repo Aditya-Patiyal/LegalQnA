@@ -21,7 +21,7 @@ from .embeddings import add_structured_chunks
 from .generator import build_pdf
 from .indian_law_kb import lookup_section, search_law_by_topic, semantic_search_laws
 from .rate_limit import check_ai_limit
-from .rag_pipeline import answer_law_question, answer_question, stream_answer_question, stream_law_question
+from .rag_pipeline import answer_law_question, answer_question, stream_answer_question, stream_law_question, unavailable_message
 from .risk_engine import analyze_document
 
 app = FastAPI(title="Legal AI Platform", version="2.0.0")
@@ -43,6 +43,15 @@ def get_db_for_ai(ctx=Depends(get_db)):
     """Signed-in user, counted against their AI request limit."""
     check_ai_limit(ctx[1].id)
     return ctx
+
+
+def _own_document(dbc, user: CurrentUser, document_id: int) -> dict[str, Any]:
+    """The user's own document, or 404. Row-level security should already guarantee
+    this; checking here too means one bad database policy can't expose files."""
+    document = db.get_document(dbc, document_id)
+    if not document or document["user_id"] != user.id:
+        raise HTTPException(status_code=404, detail="Document not found")
+    return document
 
 
 @app.get("/health")
@@ -134,25 +143,21 @@ def upload_document(file: UploadFile = File(...), ctx=Depends(get_db)) -> dict[s
 
 @app.get("/api/documents")
 def list_documents(ctx=Depends(get_db)) -> dict[str, Any]:
-    dbc, _ = ctx
-    return {"documents": db.list_documents(dbc)}
+    dbc, user = ctx
+    return {"documents": db.list_documents(dbc, user.id)}
 
 
 @app.get("/api/documents/{document_id}")
 def get_document(document_id: int, ctx=Depends(get_db)) -> dict[str, Any]:
-    dbc, _ = ctx
-    document = db.get_document(dbc, document_id)
-    if not document:
-        raise HTTPException(status_code=404, detail="Document not found")
+    dbc, user = ctx
+    document = _own_document(dbc, user, document_id)
     return {"document": document}
 
 
 @app.delete("/api/documents/{document_id}")
 def delete_document(document_id: int, ctx=Depends(get_db)) -> dict[str, str]:
-    dbc, _ = ctx
-    document = db.get_document(dbc, document_id)
-    if not document:
-        raise HTTPException(status_code=404, detail="Document not found")
+    dbc, user = ctx
+    document = _own_document(dbc, user, document_id)
     storage.delete_document_file(dbc, document["storage_path"])
     db.delete_document(dbc, document_id)
     return {"message": "Document deleted successfully"}
@@ -160,7 +165,8 @@ def delete_document(document_id: int, ctx=Depends(get_db)) -> dict[str, str]:
 
 @app.delete("/api/chat-history/{document_id}")
 def delete_chat_history(document_id: int, ctx=Depends(get_db)) -> dict[str, str]:
-    dbc, _ = ctx
+    dbc, user = ctx
+    _own_document(dbc, user, document_id)
     db.delete_chat_history(dbc, document_id)
     return {"message": "Chat history cleared"}
 
@@ -168,15 +174,14 @@ def delete_chat_history(document_id: int, ctx=Depends(get_db)) -> dict[str, str]
 @app.get("/api/chat-history/{document_id}")
 def chat_history(document_id: int, ctx=Depends(get_db)) -> dict[str, Any]:
     dbc, user = ctx
+    _own_document(dbc, user, document_id)
     return {"messages": db.get_chat_history(dbc, document_id, limit=50)}
 
 
 @app.post("/api/chat")
 def chat(payload: ChatRequest, ctx=Depends(get_db_for_ai)) -> dict[str, Any]:
     dbc, user = ctx
-    document = db.get_document(dbc, payload.document_id)
-    if not document:
-        raise HTTPException(status_code=404, detail="Document not found")
+    document = _own_document(dbc, user, payload.document_id)
     history = db.get_chat_history(dbc, payload.document_id)
     result = answer_question(dbc, user.id, payload.document_id, payload.question, history=history)
     if not result["failed"]:
@@ -187,9 +192,7 @@ def chat(payload: ChatRequest, ctx=Depends(get_db_for_ai)) -> dict[str, Any]:
 @app.post("/api/chat/stream")
 def chat_stream(payload: ChatRequest, ctx=Depends(get_db_for_ai)) -> StreamingResponse:
     dbc, user = ctx
-    document = db.get_document(dbc, payload.document_id)
-    if not document:
-        raise HTTPException(status_code=404, detail="Document not found")
+    document = _own_document(dbc, user, payload.document_id)
     history = db.get_chat_history(dbc, payload.document_id)
 
     def event_generator():
@@ -211,18 +214,17 @@ def chat_stream(payload: ChatRequest, ctx=Depends(get_db_for_ai)) -> StreamingRe
 @app.post("/api/clauses/extract")
 def clauses(payload: ClauseRequest, ctx=Depends(get_db_for_ai)) -> dict[str, Any]:
     dbc, user = ctx
-    document = db.get_document(dbc, payload.document_id)
-    if not document:
-        raise HTTPException(status_code=404, detail="Document not found")
-    return extract_clause(dbc, user.id, payload.document_id, payload.clause_type)
+    document = _own_document(dbc, user, payload.document_id)
+    try:
+        return extract_clause(dbc, user.id, payload.document_id, payload.clause_type)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=unavailable_message(exc)) from exc
 
 
 @app.post("/api/risk/analyze")
 def risk(payload: RiskRequest, ctx=Depends(get_db_for_ai)) -> dict[str, Any]:
-    dbc, _ = ctx
-    document = db.get_document(dbc, payload.document_id)
-    if not document:
-        raise HTTPException(status_code=404, detail="Document not found")
+    dbc, user = ctx
+    document = _own_document(dbc, user, payload.document_id)
     return analyze_document(dbc, payload.document_id)
 
 
@@ -253,15 +255,15 @@ def generate_document(payload: GenerateRequest, ctx=Depends(get_db_for_ai)) -> d
 
 @app.get("/api/generated-documents")
 def generated_documents(ctx=Depends(get_db)) -> dict[str, Any]:
-    dbc, _ = ctx
-    return {"generated_documents": db.list_generated_documents(dbc)}
+    dbc, user = ctx
+    return {"generated_documents": db.list_generated_documents(dbc, user.id)}
 
 
 @app.get("/api/download/{file_id}")
 def download(file_id: int, ctx=Depends(get_db)) -> dict[str, str]:
-    dbc, _ = ctx
+    dbc, user = ctx
     record = db.get_generated_document(dbc, file_id)
-    if not record:
+    if not record or record["user_id"] != user.id:
         raise HTTPException(status_code=404, detail="File not found")
     url = storage.signed_download_url(dbc, storage.GENERATED_BUCKET, record["storage_path"])
     return {"url": url}

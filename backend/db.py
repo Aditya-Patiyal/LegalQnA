@@ -56,8 +56,8 @@ def get_document(db: Client, document_id: int) -> dict[str, Any] | None:
     return result.data[0] if result.data else None
 
 
-def list_documents(db: Client) -> list[dict[str, Any]]:
-    result = db.table("documents").select("*").order("created_at", desc=True).execute()
+def list_documents(db: Client, user_id: str) -> list[dict[str, Any]]:
+    result = db.table("documents").select("*").eq("user_id", user_id).order("created_at", desc=True).execute()
     return result.data
 
 
@@ -136,6 +136,6 @@ def get_generated_document(db: Client, doc_id: int) -> dict[str, Any] | None:
     return result.data[0] if result.data else None
 
 
-def list_generated_documents(db: Client) -> list[dict[str, Any]]:
-    result = db.table("generated_documents").select("*").order("created_at", desc=True).execute()
+def list_generated_documents(db: Client, user_id: str) -> list[dict[str, Any]]:
+    result = db.table("generated_documents").select("*").eq("user_id", user_id).order("created_at", desc=True).execute()
     return result.data

@@ -371,8 +371,8 @@ async function runClause(documentId, clauseType) {
     });
     output.innerHTML = `
       <div class="analysis-result">
-        <div class="analysis-risk analysis-risk-${data.risk_level.toLowerCase()}">${escapeHtml(data.risk_level)} risk</div>
-        <blockquote>${escapeHtml(data.snippet || 'No matching clause found.')}</blockquote>
+        ${data.snippet ? `<div class="analysis-risk analysis-risk-${data.risk_level.toLowerCase()}">${escapeHtml(data.risk_level)} risk</div>
+        <blockquote>${escapeHtml(data.snippet)}</blockquote>` : ''}
         <div class="chatbot-markdown">${renderMarkdown(data.explanation)}</div>
       </div>`;
   } catch (error) {

@@ -46,9 +46,12 @@ DOCUMENT TEXT:
 Instructions:
 1. Find the most relevant section related to "{clause_type}" in the document.
 2. Extract the exact text of that clause/section (up to 500 characters).
-3. If no such clause exists, say "NOT_FOUND".
+3. If the document has no {clause_type} clause, reply only "NOT_FOUND". Do not substitute an unrelated clause.
 
 Return ONLY the extracted clause text, nothing else."""
+
+
+MAX_CLAUSE_TEXT = 8000
 
 
 def _groq_client():
@@ -75,16 +78,17 @@ def _explain_with_groq(clause_type: str, snippet: str) -> str | None:
 
 
 def _extract_clause_with_groq(clause_type: str, document_text: str) -> str | None:
+    """The clause's exact text, or None if the document has no such clause.
+    Raises if the AI is unavailable, so that is never reported as "not found"."""
     client = _groq_client()
     if not client:
-        return None
-    try:
-        prompt = _EXTRACT_CLAUSE_PROMPT.format(clause_type=clause_type.replace("_", " "), document_text=document_text[:8000])
-        response = client.chat.completions.create(model="openai/gpt-oss-120b", messages=[{"role": "user", "content": prompt}], temperature=0.1, max_tokens=600)
-        result = response.choices[0].message.content.strip()
-        return None if "NOT_FOUND" in result else result
-    except Exception:
-        return None
+        raise RuntimeError("Groq is not configured")
+    prompt = _EXTRACT_CLAUSE_PROMPT.format(clause_type=clause_type.replace("_", " "), document_text=document_text)
+    response = client.chat.completions.create(model="openai/gpt-oss-120b", messages=[{"role": "user", "content": prompt}], temperature=0.1, max_tokens=1000)
+    result = (response.choices[0].message.content or "").strip()
+    if not result:
+        raise RuntimeError("Empty response from the AI")
+    return None if "NOT_FOUND" in result else result
 
 
 def classify_risk(text: str) -> str:
@@ -108,32 +112,26 @@ def explain_clause(clause_type: str, text: str) -> str:
 
 
 def extract_clause(dbc: Client, user_id: str, document_id: int, clause_type: str) -> dict[str, object]:
-    query = CLAUSE_QUERIES.get(clause_type.lower(), clause_type)
-    matches = query_document_chunks(dbc, document_id, user_id, query, limit=2)
-
-    if matches:
-        match = matches[0]
-        snippet = str(match["text"])
-        return {
-            "clause_type": clause_type,
-            "snippet": snippet,
-            "explanation": explain_clause(clause_type, snippet),
-            "risk_level": classify_risk(snippet),
-            "source": match["metadata"],
-        }
-
     document = db.get_document(dbc, document_id)
-    extracted_text = (document or {}).get("extracted_text", "")
+    text = (document or {}).get("extracted_text", "")
+    source: dict[str, object] = {"method": "ai_extraction"}
 
-    if extracted_text:
-        snippet = _extract_clause_with_groq(clause_type, extracted_text)
-        if snippet:
-            return {
-                "clause_type": clause_type,
-                "snippet": snippet,
-                "explanation": explain_clause(clause_type, snippet),
-                "risk_level": classify_risk(snippet),
-                "source": {"method": "ai_extraction"},
-            }
+    # Too long to send whole: search for the likeliest passages first. Search always
+    # returns *something*, so it can only narrow the text, never decide a clause exists.
+    if len(text) > MAX_CLAUSE_TEXT:
+        query = CLAUSE_QUERIES.get(clause_type.lower(), clause_type)
+        matches = query_document_chunks(dbc, document_id, user_id, query, limit=6)
+        if matches:
+            text = "\n\n".join(str(m["text"]) for m in matches)
+            source = {"method": "search_then_ai_extraction"}
 
-    return {"clause_type": clause_type, "snippet": "", "explanation": "No matching clause was found in the document.", "risk_level": "Low", "source": None}
+    snippet = _extract_clause_with_groq(clause_type, text[:MAX_CLAUSE_TEXT]) if text.strip() else None
+    if not snippet:
+        return {"clause_type": clause_type, "snippet": "", "explanation": "No matching clause was found in the document.", "risk_level": "Low", "source": None}
+    return {
+        "clause_type": clause_type,
+        "snippet": snippet,
+        "explanation": explain_clause(clause_type, snippet),
+        "risk_level": classify_risk(snippet),
+        "source": source,
+    }

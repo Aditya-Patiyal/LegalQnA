@@ -1,8 +1,8 @@
 """Post-generation hallucination guard for legal AI responses.
 
 Extracts law citations from AI-generated text, verifies each against the
-indian_law_kb knowledge base, and appends warnings for unverified or
-contextually mismatched references before the answer reaches the user.
+indian_law_kb knowledge base, and appends a warning for unverified
+references before the answer reaches the user.
 """
 from __future__ import annotations
 
@@ -121,73 +121,12 @@ def extract_citations(answer: str) -> list[dict[str, str]]:
 # 2. Verify citations against the knowledge base
 # ---------------------------------------------------------------------------
 
-# Category mapping for mismatch detection — mirrors rag_pipeline.LEGAL_ISSUE_CATEGORIES
-_LEGAL_ISSUE_CATEGORIES: dict[str, list[str]] = {
-    "fraud_cheating": ["fraud", "cheat", "deceive", "misrepresentation", "420", "false promise", "scam"],
-    "breach_contract": ["breach", "default", "not paid", "didn't deliver", "violation", "broke the agreement"],
-    "employment": ["salary", "fired", "terminated", "employer", "employee", "retrenchment", "labour", "workman", "notice period"],
-    "tenancy_property": ["rent", "tenant", "landlord", "eviction", "lease", "property", "possession"],
-    "consumer": ["product", "defective", "consumer", "refund", "service deficiency", "online purchase"],
-    "criminal": ["murder", "theft", "assault", "rape", "robbery", "arrested", "fir", "bail", "accused"],
-    "family_matrimonial": ["divorce", "maintenance", "alimony", "custody", "marriage", "dowry", "cruelty"],
-    "cyber_it": ["hacking", "cyber", "online fraud", "password", "data", "social media", "defamatory post"],
-    "fundamental_rights": ["fundamental right", "discrimination", "article 21", "liberty", "free speech"],
-    "child_protection": ["child", "minor", "pocso", "juvenile"],
-}
-
-
-def _spot_legal_issues(question: str) -> list[str]:
-    """Identify which legal issue categories the question falls into."""
-    question_lower = question.lower()
-    detected = []
-    for category, patterns in _LEGAL_ISSUE_CATEGORIES.items():
-        if any(p in question_lower for p in patterns):
-            detected.append(category)
-    return detected
-
-
-def verify_citations(
-    citations: list[dict[str, str]],
-    question: str,
-) -> list[dict[str, Any]]:
-    """Verify each citation against the KB and check contextual relevance.
-
-    Returns enriched citation dicts with 'verified', 'kb_result', and
-    'mismatch_warning' fields.
-    """
-    question_categories = _spot_legal_issues(question)
-    results: list[dict[str, Any]] = []
-
-    for cite in citations:
-        query_str = f"{cite['act']} {cite['section']}"
-        kb_result = lookup_section(query_str)
-
-        entry: dict[str, Any] = {
-            **cite,
-            "verified": kb_result is not None,
-            "kb_result": kb_result,
-            "mismatch_warning": None,
-        }
-
-        # Check for category mismatch
-        if kb_result and question_categories:
-            cite_category = kb_result.get("category", "")
-            # Simple heuristic: if the cited section's category has no overlap
-            # with any detected issue category, flag it
-            if cite_category and cite_category not in question_categories:
-                # Check via keyword overlap as a softer signal
-                cite_keywords = kb_result.get("keywords", [])
-                question_lower = question.lower()
-                has_overlap = any(kw in question_lower for kw in cite_keywords)
-                if not has_overlap:
-                    entry["mismatch_warning"] = (
-                        f"{cite['raw']} relates to \"{kb_result.get('title', cite_category)}\", "
-                        f"which may not directly apply to your query."
-                    )
-
-        results.append(entry)
-
-    return results
+def verify_citations(citations: list[dict[str, str]]) -> list[dict[str, Any]]:
+    """Look each citation up in the KB and mark whether it was found."""
+    return [
+        {**cite, "verified": lookup_section(f"{cite['act']} {cite['section']}") is not None}
+        for cite in citations
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -195,35 +134,16 @@ def verify_citations(
 # ---------------------------------------------------------------------------
 
 def guard_response(answer: str, question: str) -> str:
-    """Run hallucination checks on an AI answer and append warnings if needed.
+    """Append a warning for any cited section that isn't in the knowledge base.
 
     This is the main entry point. Call after the LLM generates its response
     but before returning it to the user.
     """
-    citations = extract_citations(answer)
-    if not citations:
+    unverified = [c for c in verify_citations(extract_citations(answer)) if not c["verified"]]
+    if not unverified:
         return answer
-
-    verified = verify_citations(citations, question)
-
-    warnings: list[str] = []
-
-    # Collect unverified citations
-    unverified = [v for v in verified if not v["verified"]]
-    if unverified:
-        refs = ", ".join(f'"{v["raw"]}"' for v in unverified)
-        warnings.append(
-            f"⚠️ **Verification Note:** The reference(s) {refs} could not be "
-            f"verified against our legal database. Please confirm with a qualified lawyer."
-        )
-
-    # Collect mismatched citations
-    mismatched = [v for v in verified if v["mismatch_warning"]]
-    for m in mismatched:
-        warnings.append(f"⚠️ **Context Note:** {m['mismatch_warning']}")
-
-    if warnings:
-        warning_block = "\n\n---\n" + "\n".join(warnings)
-        return answer + warning_block
-
-    return answer
+    refs = ", ".join(f'"{c["raw"]}"' for c in unverified)
+    return (
+        f"{answer}\n\n---\n⚠️ **Verification Note:** The reference(s) {refs} could not be "
+        f"verified against our legal database. Please confirm with a qualified lawyer."
+    )
