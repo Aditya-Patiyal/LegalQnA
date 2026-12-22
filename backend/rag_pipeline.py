@@ -293,47 +293,13 @@ def build_messages(
     ]
 
 
-def build_law_fallback_answer(question: str, section_lookups: list[dict[str, Any]], semantic_results: list[dict[str, Any]]) -> str:
-    parts: list[str] = []
-    if section_lookups:
-        primary = section_lookups[0]
-        parts.append(f"Based on the legal references available, the closest exact match is Section {primary.get('section')} of {primary.get('act')} - {primary.get('title')}.")
-        if primary.get("description"):
-            parts.append(primary["description"])
-        if primary.get("punishment"):
-            parts.append(f"Punishment/Penalty: {primary['punishment']}.")
-        if primary.get("new_law"):
-            parts.append(f"New law equivalent: Section {primary['new_law'].get('section')} of {primary['new_law'].get('act')}.")
-        if primary.get("old_law"):
-            parts.append(f"Old law equivalent: Section {primary['old_law'].get('section')} of {primary['old_law'].get('act')}.")
-    elif semantic_results:
-        primary = semantic_results[0]
-        title, act, section = primary.get("title"), primary.get("act"), primary.get("section")
-        label = f"Section {section} of {act}" if act and section else title or "the closest available legal reference"
-        parts.append(f"Based on the legal references available, the closest match is {label}.")
-        if primary.get("description"):
-            parts.append(primary["description"])
-        elif primary.get("text"):
-            parts.append(primary["text"])
-    else:
-        parts.append(f"I couldn't find a specific Indian law section matching your question: \"{question}\".")
-        parts.append("Try asking with a section number, Act name, or a more specific legal issue so I can match it against the built-in legal knowledge base.")
-
-    related = semantic_results[:3]
-    if related:
-        lines = []
-        for ref in related:
-            line = f"- Section {ref.get('section') or 'Unknown Section'} of {ref.get('act') or 'Unknown Act'}"
-            if ref.get("title"):
-                line += f": {ref.get('title')}"
-            desc = ref.get("description") or ref.get("text")
-            if desc:
-                line += f" — {desc}"
-            lines.append(line)
-        parts.append("Related legal references:\n" + "\n".join(lines))
-
-    parts.append("This answer is based on the built-in legal knowledge base and is not legal advice from a licensed lawyer.")
-    return "\n\n".join(parts)
+def unavailable_message(exc: Exception) -> str:
+    """What to show when the AI can't answer. Never substitute loosely matched law
+    sections here: a wrong legal answer is worse than none."""
+    print(f"[LLM] Request failed: {type(exc).__name__}: {exc}")
+    if getattr(exc, "status_code", None) == 429 and "per day" in str(exc):
+        return "We've reached today's limit for AI answers. Please try again later."
+    return "We're busy right now and couldn't answer this. Please try again in a minute."
 
 
 def generate_llm_response(messages: list[dict[str, str]]) -> str:
@@ -381,23 +347,40 @@ def answer_question(dbc: Client, user_id: str, document_id: int, question: str, 
 
     messages = build_messages(question, doc_sources, section_lookups, semantic_law_results, query_type, history)
 
+    failed = False
     try:
-        answer = generate_llm_response(messages)
-        answer = guard_response(answer, question)
-    except Exception:
-        if query_type in ("law_only", "document_plus_law") and (section_lookups or semantic_law_results):
-            answer = build_law_fallback_answer(question, section_lookups, semantic_law_results)
-        elif doc_sources:
-            answer = "I couldn't generate a full AI response right now, but I did find relevant excerpts in your uploaded document. Please try again in a moment or ask a more specific question."
-        else:
-            answer = "I couldn't generate a response right now. Please try again in a moment."
+        answer = guard_response(generate_llm_response(messages), question)
+    except Exception as exc:
+        failed = True
+        answer = unavailable_message(exc)
+        doc_sources, section_lookups, semantic_law_results = [], [], []
 
     return {
         "answer": answer,
         "sources": doc_sources,
         "law_references": {"section_lookups": section_lookups, "semantic_results": semantic_law_results},
         "query_type": query_type,
+        "failed": failed,
     }
+
+
+def _stream_llm_answer(messages: list[dict[str, str]], question: str) -> Generator[dict[str, Any], None, bool]:
+    """Yield the answer's tokens plus any citation warnings. Returns True if the AI failed."""
+    full_answer: list[str] = []
+    try:
+        for token in generate_llm_response_stream(messages):
+            full_answer.append(token)
+            yield {"type": "token", "content": token}
+    except Exception as exc:
+        separator = "\n\n---\n" if full_answer else ""
+        yield {"type": "token", "content": separator + unavailable_message(exc)}
+        return True
+
+    joined = "".join(full_answer)
+    guarded = guard_response(joined, question)
+    if guarded != joined:
+        yield {"type": "token", "content": guarded[len(joined):]}
+    return False
 
 
 def stream_answer_question(dbc: Client, user_id: str, document_id: int, question: str, history: list[dict[str, str]] | None = None) -> Generator[dict[str, Any], None, None]:
@@ -413,61 +396,43 @@ def stream_answer_question(dbc: Client, user_id: str, document_id: int, question
 
     messages = build_messages(question, doc_sources, section_lookups, semantic_law_results, query_type, history)
 
-    full_answer: list[str] = []
-    try:
-        for token in generate_llm_response_stream(messages):
-            full_answer.append(token)
-            yield {"type": "token", "content": token}
-    except Exception:
-        fallback = "I couldn't generate a response right now. Please try again."
-        yield {"type": "token", "content": fallback}
-        full_answer.append(fallback)
-
-    joined = "".join(full_answer)
-    guarded = guard_response(joined, question)
-    if guarded != joined:
-        yield {"type": "token", "content": guarded[len(joined):]}
+    failed = yield from _stream_llm_answer(messages, question)
+    if failed:
+        doc_sources, section_lookups, semantic_law_results = [], [], []
 
     yield {
         "type": "done",
         "sources": doc_sources,
         "law_references": {"section_lookups": section_lookups, "semantic_results": semantic_law_results},
         "query_type": query_type,
+        "failed": failed,
     }
 
 
 def answer_law_question(question: str) -> dict[str, Any]:
     section_lookups, semantic_results = get_law_context(question)
     messages = build_messages(question, [], section_lookups, semantic_results, "law_only")
+    failed = False
     try:
-        answer = generate_llm_response(messages)
-        answer = guard_response(answer, question)
-    except Exception:
-        answer = build_law_fallback_answer(question, section_lookups, semantic_results)
-    return {"answer": answer, "law_references": {"section_lookups": section_lookups, "semantic_results": semantic_results}}
+        answer = guard_response(generate_llm_response(messages), question)
+    except Exception as exc:
+        failed = True
+        answer = unavailable_message(exc)
+        section_lookups, semantic_results = [], []
+    return {"answer": answer, "law_references": {"section_lookups": section_lookups, "semantic_results": semantic_results}, "failed": failed}
 
 
 def stream_law_question(question: str) -> Generator[dict[str, Any], None, None]:
     section_lookups, semantic_results = get_law_context(question)
     messages = build_messages(question, [], section_lookups, semantic_results, "law_only")
-    full_answer: list[str] = []
-    try:
-        for token in generate_llm_response_stream(messages):
-            full_answer.append(token)
-            yield {"type": "token", "content": token}
-    except Exception:
-        fallback = build_law_fallback_answer(question, section_lookups, semantic_results)
-        yield {"type": "token", "content": fallback}
-        full_answer.append(fallback)
-
-    joined = "".join(full_answer)
-    guarded = guard_response(joined, question)
-    if guarded != joined:
-        yield {"type": "token", "content": guarded[len(joined):]}
+    failed = yield from _stream_llm_answer(messages, question)
+    if failed:
+        section_lookups, semantic_results = [], []
 
     yield {
         "type": "done",
         "sources": [],
         "law_references": {"section_lookups": section_lookups, "semantic_results": semantic_results},
         "query_type": "law_only",
+        "failed": failed,
     }

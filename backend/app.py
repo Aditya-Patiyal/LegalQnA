@@ -20,6 +20,7 @@ from .document_parser import StructuredChunk, chunk_text_structured, extract_tex
 from .embeddings import add_structured_chunks
 from .generator import build_pdf
 from .indian_law_kb import lookup_section, search_law_by_topic, semantic_search_laws
+from .rate_limit import check_ai_limit
 from .rag_pipeline import answer_law_question, answer_question, stream_answer_question, stream_law_question
 from .risk_engine import analyze_document
 
@@ -36,6 +37,12 @@ app.add_middleware(
 
 def get_db(user: CurrentUser = Depends(get_current_user)):
     return db.get_user_client(user.access_token), user
+
+
+def get_db_for_ai(ctx=Depends(get_db)):
+    """Signed-in user, counted against their AI request limit."""
+    check_ai_limit(ctx[1].id)
+    return ctx
 
 
 @app.get("/health")
@@ -165,19 +172,20 @@ def chat_history(document_id: int, ctx=Depends(get_db)) -> dict[str, Any]:
 
 
 @app.post("/api/chat")
-def chat(payload: ChatRequest, ctx=Depends(get_db)) -> dict[str, Any]:
+def chat(payload: ChatRequest, ctx=Depends(get_db_for_ai)) -> dict[str, Any]:
     dbc, user = ctx
     document = db.get_document(dbc, payload.document_id)
     if not document:
         raise HTTPException(status_code=404, detail="Document not found")
     history = db.get_chat_history(dbc, payload.document_id)
     result = answer_question(dbc, user.id, payload.document_id, payload.question, history=history)
-    db.insert_chat_message(dbc, user.id, payload.document_id, payload.question, result["answer"], result["sources"])
+    if not result["failed"]:
+        db.insert_chat_message(dbc, user.id, payload.document_id, payload.question, result["answer"], result["sources"])
     return result
 
 
 @app.post("/api/chat/stream")
-def chat_stream(payload: ChatRequest, ctx=Depends(get_db)) -> StreamingResponse:
+def chat_stream(payload: ChatRequest, ctx=Depends(get_db_for_ai)) -> StreamingResponse:
     dbc, user = ctx
     document = db.get_document(dbc, payload.document_id)
     if not document:
@@ -193,13 +201,15 @@ def chat_stream(payload: ChatRequest, ctx=Depends(get_db)) -> StreamingResponse:
             else:
                 final_event = event
             yield f"data: {json.dumps(event)}\n\n"
-        db.insert_chat_message(dbc, user.id, payload.document_id, payload.question, "".join(full_answer), final_event.get("sources", []))
+        # Don't save "we're busy" messages as answers; they'd feed into later replies.
+        if not final_event.get("failed"):
+            db.insert_chat_message(dbc, user.id, payload.document_id, payload.question, "".join(full_answer), final_event.get("sources", []))
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")
 
 
 @app.post("/api/clauses/extract")
-def clauses(payload: ClauseRequest, ctx=Depends(get_db)) -> dict[str, Any]:
+def clauses(payload: ClauseRequest, ctx=Depends(get_db_for_ai)) -> dict[str, Any]:
     dbc, user = ctx
     document = db.get_document(dbc, payload.document_id)
     if not document:
@@ -208,7 +218,7 @@ def clauses(payload: ClauseRequest, ctx=Depends(get_db)) -> dict[str, Any]:
 
 
 @app.post("/api/risk/analyze")
-def risk(payload: RiskRequest, ctx=Depends(get_db)) -> dict[str, Any]:
+def risk(payload: RiskRequest, ctx=Depends(get_db_for_ai)) -> dict[str, Any]:
     dbc, _ = ctx
     document = db.get_document(dbc, payload.document_id)
     if not document:
@@ -217,7 +227,7 @@ def risk(payload: RiskRequest, ctx=Depends(get_db)) -> dict[str, Any]:
 
 
 @app.post("/api/generate-document")
-def generate_document(payload: GenerateRequest, ctx=Depends(get_db)) -> dict[str, Any]:
+def generate_document(payload: GenerateRequest, ctx=Depends(get_db_for_ai)) -> dict[str, Any]:
     dbc, user = ctx
     result = smart_generate(
         template_type=payload.template_type, name=payload.name, address=payload.address,
@@ -258,7 +268,7 @@ def download(file_id: int, ctx=Depends(get_db)) -> dict[str, str]:
 
 
 @app.post("/api/law/lookup")
-def law_lookup(payload: LawQuestionRequest) -> dict[str, Any]:
+def law_lookup(payload: LawQuestionRequest, _ctx=Depends(get_db)) -> dict[str, Any]:
     result = lookup_section(payload.question)
     if not result:
         return {"found": False, "message": f"Could not find section matching '{payload.question}'. Try formats like 'IPC 420', 'Section 302 IPC', or 'BNS 318'."}
@@ -266,19 +276,19 @@ def law_lookup(payload: LawQuestionRequest) -> dict[str, Any]:
 
 
 @app.post("/api/law/search")
-def law_search(payload: LawSearchRequest) -> dict[str, Any]:
+def law_search(payload: LawSearchRequest, _ctx=Depends(get_db)) -> dict[str, Any]:
     topic_results = search_law_by_topic(payload.topic, limit=payload.limit)
     semantic_results = semantic_search_laws(payload.topic, limit=payload.limit)
     return {"topic_matches": topic_results, "semantic_matches": semantic_results}
 
 
 @app.post("/api/law/ask")
-def law_ask(payload: LawQuestionRequest) -> dict[str, Any]:
+def law_ask(payload: LawQuestionRequest, _ctx=Depends(get_db_for_ai)) -> dict[str, Any]:
     return answer_law_question(payload.question)
 
 
 @app.post("/api/law/ask/stream")
-def law_ask_stream(payload: LawQuestionRequest) -> StreamingResponse:
+def law_ask_stream(payload: LawQuestionRequest, _ctx=Depends(get_db_for_ai)) -> StreamingResponse:
     def event_generator():
         for event in stream_law_question(payload.question):
             yield f"data: {json.dumps(event)}\n\n"
