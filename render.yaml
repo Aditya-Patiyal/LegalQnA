@@ -13,8 +13,6 @@ services:
         sync: false
       - key: GROQ_API_KEY
         sync: false
-      - key: HUGGINGFACE_API_KEY
-        sync: false
       - key: CORS_ORIGINS
         sync: false
       - key: MAX_UPLOAD_BYTES

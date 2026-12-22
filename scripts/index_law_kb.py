@@ -2,7 +2,7 @@
 into Supabase's `law_sections` table.
 
 Run this once after applying supabase/schema.sql and setting
-SUPABASE_SERVICE_ROLE_KEY + HUGGINGFACE_API_KEY:
+SUPABASE_SERVICE_ROLE_KEY:
 
     cd legal-ai-v2
     python -m scripts.index_law_kb

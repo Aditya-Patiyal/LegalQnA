@@ -12,4 +12,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Ping /health
-        run: curl -sf --max-time 30 https://legal-ai-backend-hy70.onrender.com/health
+        run: curl -sf --max-time 90 --retry 2 https://legal-ai-backend-hy70.onrender.com/health
+      # Supabase pauses free projects that get no database traffic. The key is
+      # the public (publishable) one already shipped in frontend/config.js.
+      - name: Query Supabase
+        if: always()
+        run: >-
+          curl -sf --max-time 30 --retry 2
+          "https://vbkhompnlbybyhqmyoqe.supabase.co/rest/v1/law_sections?select=id&limit=1"
+          -H "apikey: sb_publishable_aB2PXlm60TzQ4MzXrwMMpw_9JSX1pbA"

@@ -964,7 +964,7 @@ def index_law_knowledge() -> int:
     texts = [entry["text"] for entry in entries]
     embeddings = embed_texts(texts)
     if not embeddings:
-        raise RuntimeError("Embedding provider unavailable — set HUGGINGFACE_API_KEY before indexing.")
+        raise RuntimeError("Embedding model could not be loaded — see the [EMBED] error above.")
 
     rows = [
         {

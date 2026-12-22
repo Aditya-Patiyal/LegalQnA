@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 from typing import Any
 from uuid import uuid4
 
@@ -14,7 +16,7 @@ from .ai_generator import smart_generate
 from .auth import CurrentUser, get_current_user
 from .clause_service import extract_clause
 from .config import CORS_ORIGINS, MAX_UPLOAD_BYTES
-from .document_parser import chunk_text_structured, extract_text
+from .document_parser import StructuredChunk, chunk_text_structured, extract_text
 from .embeddings import add_structured_chunks
 from .generator import build_pdf
 from .indian_law_kb import lookup_section, search_law_by_topic, semantic_search_laws
@@ -73,55 +75,54 @@ class LawQuestionRequest(BaseModel):
     question: str
 
 
-def _process_document(dbc, user_id: str, document_id: int, file_bytes: bytes, suffix: str, filename: str) -> None:
-    import tempfile
-    import os as _os
-
+def _parse_upload(content: bytes, suffix: str) -> tuple[str, list[StructuredChunk]]:
+    """Extract text before anything is stored, so unreadable files are rejected
+    with a clear message instead of being saved as an empty "ready" document."""
     with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
-        tmp.write(file_bytes)
+        tmp.write(content)
         tmp_path = tmp.name
-
     try:
-        try:
-            extracted_text = extract_text(tmp_path)
-        except Exception:
-            db.update_document_status(dbc, document_id, upload_status="error")
-            return
-
-        try:
-            structured_chunks = chunk_text_structured(tmp_path)
-            chunk_count = add_structured_chunks(dbc, document_id, user_id, structured_chunks)
-        except Exception:
-            chunk_count = 0
-
-        db.update_document_status(
-            dbc, document_id,
-            extracted_text=extracted_text, chunk_count=chunk_count, upload_status="ready",
-        )
+        text = extract_text(tmp_path)
+        chunks = chunk_text_structured(tmp_path)
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail="We couldn't open this file. It may be damaged or password-protected.") from exc
     finally:
-        _os.unlink(tmp_path)
+        os.unlink(tmp_path)
+
+    # Postgres text columns reject NUL characters, which some PDFs contain.
+    text = text.replace("\x00", "")
+    for chunk in chunks:
+        chunk.text = chunk.text.replace("\x00", "")
+    if not text.strip():
+        raise HTTPException(status_code=422, detail="No readable text found. This looks like a scanned document — please upload a version with selectable text.")
+    return text, chunks
 
 
+# Plain `def` so FastAPI runs this slow work in a thread, not on the event loop.
 @app.post("/api/documents/upload")
-async def upload_document(file: UploadFile = File(...), ctx=Depends(get_db)) -> dict[str, Any]:
+def upload_document(file: UploadFile = File(...), ctx=Depends(get_db)) -> dict[str, Any]:
     dbc, user = ctx
     suffix = ("." + file.filename.rsplit(".", 1)[-1].lower()) if file.filename and "." in file.filename else ""
     if suffix not in {".pdf", ".docx"}:
         raise HTTPException(status_code=400, detail="Only PDF and DOCX files are supported")
 
-    content = await file.read()
+    content = file.file.read(MAX_UPLOAD_BYTES + 1)
     if len(content) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=400, detail=f"File too large — max {MAX_UPLOAD_BYTES // (1024 * 1024)}MB")
 
+    text, chunks = _parse_upload(content, suffix)
+
     storage_name = f"{uuid4().hex}{suffix}"
     storage_path = storage.upload_document_file(dbc, user.id, storage_name, content, file.content_type or "application/octet-stream")
+    document = db.insert_document(dbc, user.id, file.filename or storage_name, storage_path, suffix.replace(".", ""))
 
-    original_filename = file.filename or storage_name
-    document = db.insert_document(dbc, user.id, original_filename, storage_path, suffix.replace(".", ""))
-
-    _process_document(dbc, user.id, document["id"], content, suffix, original_filename)
-    document = db.get_document(dbc, document["id"])
-    return {"document": document}
+    try:
+        chunk_count = add_structured_chunks(dbc, document["id"], user.id, chunks)
+    except Exception as exc:
+        print(f"[UPLOAD] Storing chunks failed: {exc}")
+        chunk_count = 0
+    db.update_document_status(dbc, document["id"], extracted_text=text, chunk_count=chunk_count, upload_status="ready")
+    return {"document": db.get_document(dbc, document["id"])}
 
 
 @app.get("/api/documents")

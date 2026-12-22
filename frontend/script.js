@@ -22,7 +22,7 @@ function escapeHtml(value) {
 }
 
 function renderMarkdown(text) {
-  const html = typeof marked !== 'undefined' ? marked.parse(text || '') : `<p>${escapeHtml(text)}</p>`;
+  const html = typeof marked !== 'undefined' ? marked.parse(text || '', { breaks: true }) : `<p>${escapeHtml(text)}</p>`;
   return typeof DOMPurify !== 'undefined' ? DOMPurify.sanitize(html) : escapeHtml(text);
 }
 
@@ -210,10 +210,22 @@ async function handleUpload(event, statusId, selectId) {
     showStatus(statusId, `Ready: ${data.document.filename}`, 'success');
     setTimeout(() => hideStatus(statusId), 3000);
     await loadDocuments(selectId);
+    const select = selectId ? byId(selectId) : null;
+    if (select) select.value = String(data.document.id);
     fileInput.value = '';
+    fileInput.dispatchEvent(new Event('change'));
   } catch (error) {
     showStatus(statusId, error.message, 'error');
   }
+}
+
+// Show the chosen file's name in the upload box, and the original prompt when empty.
+function bindFileLabel(form) {
+  const input = form?.querySelector('input[type="file"]');
+  const label = form?.querySelector('.form-file-text');
+  if (!input || !label) return;
+  const prompt = label.textContent;
+  input.addEventListener('change', () => { label.textContent = input.files[0]?.name || prompt; });
 }
 
 async function deleteDocument(documentId) {
@@ -451,7 +463,7 @@ async function handleGenerate(event, forceGenerate = false) {
     const preview = byId('generator-preview');
     if (preview) {
       preview.style.display = '';
-      preview.querySelector('.generator-preview-text').textContent = data.preview;
+      preview.querySelector('.generator-preview-text').innerHTML = renderMarkdown(data.preview);
       preview.querySelector('[data-download-url]').dataset.downloadUrl = data.download_url;
     }
   } catch (error) {
@@ -488,7 +500,27 @@ async function bootstrap() {
   document.getElementById('nav-logout-btn')?.addEventListener('click', handleSignOut);
   document.querySelectorAll('[data-open-auth]').forEach((el) => el.addEventListener('click', openAuthModal));
 
+  if (page === 'landing') {
+    const question = byId('landing-question');
+    if (state.session) {
+      question.readOnly = false;
+      question.placeholder = 'Ask any legal question...';
+      byId('landing-signin-note').style.display = 'none';
+    }
+    byId('landing-ask-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!state.session) return openAuthModal();
+      const text = question.value.trim();
+      if (text) window.location.href = `/chat#q=${encodeURIComponent(text)}`;
+    });
+    question.addEventListener('click', () => { if (!state.session) openAuthModal(); });
+    document.querySelectorAll('#landing-suggestions [data-query]').forEach((btn) => {
+      btn.addEventListener('click', () => { if (!state.session) openAuthModal(); });
+    });
+  }
+
   if (page === 'dashboard') {
+    bindFileLabel(byId('upload-form'));
     await loadDocuments();
     document.getElementById('upload-form')?.addEventListener('submit', (e) => handleUpload(e, 'upload-status'));
     document.getElementById('dashboard-ask-form')?.addEventListener('submit', (e) =>
@@ -510,6 +542,17 @@ async function bootstrap() {
   }
 
   if (page === 'chat') {
+    const uploadForm = byId('chat-upload-form');
+    bindFileLabel(uploadForm);
+    uploadForm.querySelector('input[type="file"]').addEventListener('change', (e) => {
+      if (e.target.files.length) uploadForm.requestSubmit();
+    });
+    // A question typed on the landing page arrives in the URL fragment, which is never sent to a server.
+    const carried = new URLSearchParams(window.location.hash.slice(1)).get('q');
+    if (carried) {
+      byId('chat-question').value = carried;
+      history.replaceState(null, '', window.location.pathname);
+    }
     await loadDocuments('chat-document-select');
     document.getElementById('chat-ask-form')?.addEventListener('submit', (e) =>
       handleAsk(e, { messagesId: 'chat-messages', inputId: 'chat-question', documentSelectId: 'chat-document-select' }));
@@ -544,7 +587,7 @@ async function bootstrap() {
   });
 
   document.getElementById('nav-mobile-toggle')?.addEventListener('click', () => {
-    document.querySelector('.nav-menu')?.classList.toggle('open');
+    document.querySelector('.nav-menu')?.classList.toggle('active');
   });
 }
 

@@ -87,7 +87,8 @@ def match_chunks(db: Client, document_id: int, user_id: str, query_embedding: li
         "match_user_id": user_id,
         "match_count": limit,
     }).execute()
-    return result.data
+    # Chunks stored without an embedding come back with a null similarity.
+    return [row for row in result.data if row.get("similarity") is not None]
 
 
 def insert_chat_message(db: Client, user_id: str, document_id: int | None, question: str, answer: str, sources: list[Any]) -> None:

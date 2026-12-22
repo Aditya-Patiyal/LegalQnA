@@ -15,26 +15,6 @@ from .indian_law_kb import lookup_section
 # 1. Extract citations from AI output
 # ---------------------------------------------------------------------------
 
-# Patterns that capture (section_number, act_identifier) pairs
-_CITATION_PATTERNS: list[re.Pattern[str]] = [
-    # "Section 420 of IPC", "Section 302 IPC", "Sec. 138 NI Act"
-    re.compile(
-        r"(?:Section|Sec\.?)\s*(\d+[A-Za-z]*)\s+(?:of\s+)?([A-Za-z][\w\s]*?)(?=[,.\s;:\)\]\n])",
-        re.IGNORECASE,
-    ),
-    # "IPC 420", "BNS 318", "CrPC 154"
-    re.compile(
-        r"\b(IPC|BNS|CrPC|BNSS|BSA|POCSO|PWDVA|NI Act|IT Act|RTI|IDA|ICA|CPA|TPA|COI)"
-        r"\s+(?:Section|Sec\.?)?\s*(\d+[A-Za-z]*)",
-        re.IGNORECASE,
-    ),
-    # "Article 21", "Article 14"
-    re.compile(
-        r"\bArticle\s+(\d+[A-Za-z]*)\b",
-        re.IGNORECASE,
-    ),
-]
-
 # Maps commonly-seen act names in AI output to the short codes used by lookup_section()
 _ACT_NORMALIZE: dict[str, str] = {
     "indian penal code": "IPC",
@@ -59,6 +39,28 @@ _ACT_NORMALIZE: dict[str, str] = {
     "protection of women from domestic violence act": "PWDVA",
     "domestic violence act": "PWDVA",
 }
+
+_ACT_CODES = r"IPC|BNSS|BNS|CrPC|BSA|POCSO|PWDVA|NI Act|IT Act|RTI|IDA|ICA|CPA|TPA|COI"
+_ACT_NAMES = "|".join(re.escape(name) for name in sorted(_ACT_NORMALIZE, key=len, reverse=True))
+_SECTION = r"(\d+[A-Za-z]*(?:\(\w+\))*)"
+
+# Patterns that capture (section_number, act_identifier) pairs
+_CITATION_PATTERNS: list[re.Pattern[str]] = [
+    # "Section 420 of the Indian Penal Code", "Section 302 IPC", "Sec. 138 NI Act",
+    # plus acts we don't know ("Section 13 of the Hindu Marriage Act") so they get flagged.
+    re.compile(
+        rf"(?i:\b(?:Section|Sec\.?))\s*{_SECTION},?\s+(?i:of\s+)?(?i:the\s+)?"
+        rf"((?i:{_ACT_NAMES}|{_ACT_CODES})\b"
+        r"|[A-Z]\w*(?:\s+(?:of|and|for|from|[A-Z]\w*)){0,8}?\s+(?:Act|Code|Sanhita|Adhiniyam)\b)",
+    ),
+    # "IPC 420", "BNS 318", "CrPC 154" (but not a year, as in "BNS 2023")
+    re.compile(
+        rf"\b({_ACT_CODES})\s+(?:Section|Sec\.?)?\s*(?!\d{{4}}\b){_SECTION}",
+        re.IGNORECASE,
+    ),
+    # "Article 21", "Article 14"
+    re.compile(r"\bArticle\s+(\d+[A-Za-z]*)\b", re.IGNORECASE),
+]
 
 
 def _normalize_act(raw_act: str) -> str:

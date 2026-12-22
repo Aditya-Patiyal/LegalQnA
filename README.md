@@ -18,8 +18,8 @@ billing lapsed. Every service here has a free tier with **no card required**.
 | Frontend | Static HTML/CSS/JS on **Vercel** |
 | Backend | FastAPI in Docker on **Render** |
 | Database, vectors, auth, file storage | **Supabase** (Postgres + pgvector + Auth + Storage) |
-| LLM | **Groq** (`llama-3.3-70b-versatile`) |
-| Embeddings | **Hugging Face** Inference API (`all-MiniLM-L6-v2`) |
+| LLM | **Groq** (`openai/gpt-oss-120b`) |
+| Embeddings | `all-MiniLM-L6-v2`, run inside the backend (fastembed) |
 
 Data isolation between users is enforced by Postgres row-level security
 (`supabase/schema.sql`), not just by application code — this is the fix for
@@ -32,9 +32,8 @@ the old app's "every visitor was the same guest account" bug.
    `documents` and `generated`. Copy your Project URL, `anon` key, `service_role`
    key, and JWT secret from Settings → API.
 2. **Groq** — create a free API key at console.groq.com.
-3. **Hugging Face** — create a free access token at huggingface.co/settings/tokens.
-4. Copy `.env.example` to `.env` and fill in the values above.
-5. Index the law knowledge base once:
+3. Copy `.env.example` to `.env` and fill in the values above.
+4. Index the law knowledge base once:
    ```bash
    cd legal-ai-v2
    python -m venv .venv && source .venv/bin/activate

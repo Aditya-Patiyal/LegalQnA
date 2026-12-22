@@ -75,22 +75,34 @@ def extract_text_from_pdf_with_pages(file_path: str) -> list[tuple[int, str]]:
     return pages
 
 
+def _iter_docx_blocks(document) -> list[tuple[str, str | None]]:
+    """Paragraphs and table rows in document order, as (text, style name)."""
+    blocks: list[tuple[str, str | None]] = []
+    for item in document.iter_inner_content():
+        if hasattr(item, "rows"):
+            for row in item.rows:
+                cells: list[str] = []
+                seen = set()
+                for cell in row.cells:  # merged cells repeat; keep each once
+                    if cell._tc not in seen and cell.text.strip():
+                        cells.append(" ".join(cell.text.split()))
+                    seen.add(cell._tc)
+                if cells:
+                    blocks.append((" | ".join(cells), None))
+        elif item.text.strip():
+            blocks.append((item.text.strip(), item.style.name if item.style else None))
+    return blocks
+
+
 def extract_text_from_docx(file_path: str) -> str:
     document = docx.Document(file_path)
-    paragraphs = [paragraph.text for paragraph in document.paragraphs if paragraph.text.strip()]
-    return "\n".join(paragraphs).strip()
+    return "\n".join(text for text, _ in _iter_docx_blocks(document))
 
 
 def extract_text_from_docx_with_structure(file_path: str) -> list[tuple[int, str, str | None]]:
     """Extract text from DOCX with paragraph index and style info."""
     document = docx.Document(file_path)
-    result: list[tuple[int, str, str | None]] = []
-    for idx, paragraph in enumerate(document.paragraphs):
-        text = paragraph.text.strip()
-        if text:
-            style_name = paragraph.style.name if paragraph.style else None
-            result.append((idx + 1, text, style_name))
-    return result
+    return [(i, text, style) for i, (text, style) in enumerate(_iter_docx_blocks(document), start=1)]
 
 
 def extract_text(file_path: str) -> str:

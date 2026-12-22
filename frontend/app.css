@@ -122,7 +122,6 @@
   border-radius: var(--radius-md);
 }
 .generator-preview-text {
-  white-space: pre-wrap;
   font-size: 0.9rem;
   max-height: 400px;
   overflow-y: auto;

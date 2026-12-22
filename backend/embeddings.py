@@ -1,38 +1,35 @@
 from __future__ import annotations
 
+import threading
 from typing import TYPE_CHECKING, Any
 
-import httpx
 from supabase import Client
 
 from . import db
-from .config import HUGGINGFACE_API_KEY
 
 if TYPE_CHECKING:
     from .document_parser import StructuredChunk
 
-HF_EMBED_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
-HF_EMBED_URL = f"https://router.huggingface.co/hf-inference/models/{HF_EMBED_MODEL}/pipeline/feature-extraction"
+# Runs in-process (ONNX, CPU) so search needs no external API, key or billing.
+# Same model as the vectors already stored in Supabase, so no re-index is needed.
+EMBED_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 EMBED_DIMENSIONS = 384
+
+_model: Any = None
+_model_lock = threading.Lock()
 
 
 def _embed_batch(texts: list[str]) -> list[list[float]] | None:
-    if not HUGGINGFACE_API_KEY:
-        return None
+    global _model
     try:
-        response = httpx.post(
-            HF_EMBED_URL,
-            headers={"Authorization": f"Bearer {HUGGINGFACE_API_KEY}"},
-            json={"inputs": texts, "options": {"wait_for_model": True}},
-            timeout=60.0,
-        )
-        response.raise_for_status()
-        result = response.json()
-        if isinstance(result, list) and result and isinstance(result[0], list):
-            return result
-        return None
+        # One request at a time: keeps memory within Render's 512MB free tier.
+        with _model_lock:
+            if _model is None:
+                from fastembed import TextEmbedding
+                _model = TextEmbedding(EMBED_MODEL, threads=1)
+            return [[float(x) for x in vector] for vector in _model.embed(texts, batch_size=4)]
     except Exception as exc:
-        print(f"[EMBED] HuggingFace embedding failed: {exc}")
+        print(f"[EMBED] Local embedding failed: {exc}")
         return None
 
 
