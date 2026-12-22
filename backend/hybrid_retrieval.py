@@ -152,7 +152,7 @@ def expand_legal_query(query: str) -> str:
         "evidence": "admissibility witness burden proof BSA electronic record",
         "stalking": "following harassment cyberstalking 354D BNS 78",
         "sexual harassment": "workplace POSH unwelcome advances 354A BNS 75",
-        "forgery": "fake document false record 463 467 468 BNS 334",
+        "forgery": "fake document false record 463 467 468 BNS 336",
         "conspiracy": "criminal conspiracy 120B joint plan abetment",
         "dacoity": "gang robbery five persons 395 BNS 310",
     }

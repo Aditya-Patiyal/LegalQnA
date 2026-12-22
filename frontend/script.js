@@ -251,6 +251,14 @@ async function loadDocuments(selectId) {
           `).join('')
         : '<div class="text-muted">No documents uploaded yet.</div>';
     }
+    const analysisSelect = byId('analysis-document-select');
+    if (analysisSelect) {
+      const previous = analysisSelect.value;
+      analysisSelect.innerHTML = state.documents.length
+        ? state.documents.map((doc) => `<option value="${doc.id}">${escapeHtml(doc.filename)}</option>`).join('')
+        : '<option value="">No documents uploaded yet</option>';
+      if (state.documents.some((doc) => String(doc.id) === previous)) analysisSelect.value = previous;
+    }
     const select = selectId ? byId(selectId) : null;
     if (select) {
       select.innerHTML = '<option value="">No document — ask about Indian law</option>'
@@ -303,8 +311,11 @@ async function handleUpload(event, statusId, selectId) {
     showStatus(statusId, `Ready: ${data.document.filename}`, 'success');
     setTimeout(() => hideStatus(statusId), 3000);
     await loadDocuments(selectId);
-    const select = selectId ? byId(selectId) : null;
-    if (select) select.value = String(data.document.id);
+    const select = byId(selectId || 'analysis-document-select');
+    if (select) {
+      select.value = String(data.document.id);
+      select.dispatchEvent(new Event('change'));
+    }
     fileInput.value = '';
     fileInput.dispatchEvent(new Event('change'));
   } catch (error) {
@@ -439,6 +450,54 @@ function appendStreamingMessage(container) {
   };
 }
 
+// Saved chats: one per document, plus one for general law questions (no document).
+let historyRequest = 0;
+
+async function loadChatHistory(container, documentId) {
+  const request = ++historyRequest;
+  container.innerHTML = '<div class="chatbot-empty"><p>Loading your chat…</p></div>';
+  byId('clear-chat-btn').hidden = true;
+  let messages = [];
+  let note = 'Ask a question to get started';
+  try {
+    ({ messages } = await api(chatHistoryPath(documentId)));
+  } catch (_) {
+    note = "We couldn't load your earlier messages. You can still ask a question.";
+  }
+  // Ignore this result if another chat was opened, or a question asked, while it loaded.
+  if (request !== historyRequest) return;
+  container.innerHTML = `<div class="chatbot-empty"><p>${escapeHtml(note)}</p></div>`;
+  messages.forEach(({ role, content }) => {
+    if (role === 'user') {
+      appendUserMessage(container, content);
+    } else {
+      const answer = appendStreamingMessage(container);
+      answer.appendToken(content);
+      answer.finalize();
+    }
+  });
+  byId('clear-chat-btn').hidden = !messages.length;
+}
+
+function chatHistoryPath(documentId) {
+  return documentId ? `/api/chat-history/${documentId}` : '/api/chat-history';
+}
+
+function bindClearChat(container, getDocumentId) {
+  byId('clear-chat-btn').addEventListener('click', (e) => {
+    const documentId = getDocumentId();
+    confirmAndDelete(e.currentTarget, {
+      name: 'this chat',
+      message: 'These questions and answers will be permanently deleted.',
+      path: chatHistoryPath(documentId),
+      reload: async () => {
+        byId('clear-chat-btn').disabled = false;
+        await loadChatHistory(container, documentId);
+      },
+    });
+  });
+}
+
 async function streamChat(endpoint, body, streaming) {
   const token = await getAccessToken();
   const response = await fetch(`${cfg.API_BASE_URL}${endpoint}`, {
@@ -489,6 +548,7 @@ async function handleAsk(event, { messagesId, inputId, documentSelectId, lawOnly
   input.value = '';
   sendButton.disabled = true;
 
+  historyRequest += 1;
   const container = byId(messagesId);
   appendUserMessage(container, question);
 
@@ -501,6 +561,7 @@ async function handleAsk(event, { messagesId, inputId, documentSelectId, lawOnly
     } else {
       await streamChat('/api/law/ask/stream', { question }, streaming);
     }
+    byId('clear-chat-btn').hidden = false;
   } catch (error) {
     streaming.fail(error.message === 'Failed to fetch' ? "we couldn't reach the server. Please try again." : error.message);
   } finally {
@@ -512,7 +573,13 @@ async function handleAsk(event, { messagesId, inputId, documentSelectId, lawOnly
 // Clause extraction & risk analysis
 // ---------------------------------------------------------------------------
 
-async function runClause(documentId, clauseType) {
+function selectedAnalysisDocument() {
+  const doc = state.documents.find((d) => String(d.id) === byId('analysis-document-select').value);
+  if (!doc) byId('analysis-output').innerHTML = '<div class="text-error">Upload a document first.</div>';
+  return doc;
+}
+
+async function runClause({ id: documentId, filename }, clauseType) {
   const output = byId('analysis-output');
   output.innerHTML = '<div class="text-muted">Analyzing clause...</div>';
   try {
@@ -522,8 +589,9 @@ async function runClause(documentId, clauseType) {
     });
     output.innerHTML = `
       <div class="analysis-result">
-        ${data.snippet ? `<div class="analysis-risk analysis-risk-${data.risk_level.toLowerCase()}">${escapeHtml(data.risk_level)} risk</div>
-        <blockquote>${escapeHtml(data.snippet)}</blockquote>` : ''}
+        <p class="text-muted">${escapeHtml(filename)}</p>
+        ${data.risk_level ? `<div class="analysis-risk analysis-risk-${escapeHtml(data.risk_level.toLowerCase())}">${escapeHtml(data.risk_level)} risk (AI opinion)</div>` : ''}
+        ${data.snippet ? `<blockquote>${escapeHtml(data.snippet)}</blockquote>` : ''}
         <div class="chatbot-markdown">${renderMarkdown(data.explanation)}</div>
       </div>`;
   } catch (error) {
@@ -531,7 +599,7 @@ async function runClause(documentId, clauseType) {
   }
 }
 
-async function runRisk(documentId) {
+async function runRisk({ id: documentId, filename }) {
   const output = byId('analysis-output');
   output.innerHTML = '<div class="text-muted">Analyzing risk...</div>';
   try {
@@ -541,7 +609,9 @@ async function runRisk(documentId) {
     });
     output.innerHTML = `
       <div class="analysis-result">
-        <div class="analysis-score">Risk score: ${data.risk_score}/10</div>
+        <p class="text-muted">${escapeHtml(filename)}</p>
+        ${data.risk_score ? `<div class="analysis-score">Risk score: ${data.risk_score}/10 (AI opinion)</div>` : ''}
+        ${data.risk_score && data.percent_checked < 100 ? `<p class="analysis-note">This document is long. Only the first ${data.percent_checked}% was checked, so risks later in it are not included.</p>` : ''}
         <p>${escapeHtml(data.summary || '')}</p>
         <ul>${data.findings.map((f) => `<li>${escapeHtml(f)}</li>`).join('')}</ul>
       </div>`;
@@ -713,19 +783,19 @@ async function bootstrap() {
 
   if (page === 'dashboard') {
     bindFileLabel(byId('upload-form'));
+    if (state.session) loadChatHistory(byId('dashboard-chat-messages'), null);
+    bindClearChat(byId('dashboard-chat-messages'), () => null);
     await loadDocuments();
     document.getElementById('upload-form')?.addEventListener('submit', (e) => handleUpload(e, 'upload-status'));
     document.getElementById('dashboard-ask-form')?.addEventListener('submit', (e) =>
       handleAsk(e, { messagesId: 'dashboard-chat-messages', inputId: 'dashboard-question', lawOnly: true }));
     document.getElementById('quick-clause-button')?.addEventListener('click', () => {
-      const doc = state.documents[0];
-      if (!doc) return alert('Upload a document first.');
-      runClause(doc.id, byId('clause-type').value);
+      const doc = selectedAnalysisDocument();
+      if (doc) runClause(doc, byId('clause-type').value);
     });
     document.getElementById('quick-risk-button')?.addEventListener('click', () => {
-      const doc = state.documents[0];
-      if (!doc) return alert('Upload a document first.');
-      runRisk(doc.id);
+      const doc = selectedAnalysisDocument();
+      if (doc) runRisk(doc);
     });
     document.getElementById('document-list')?.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-delete-doc]');
@@ -753,13 +823,19 @@ async function bootstrap() {
       byId('chat-question').value = carried;
       history.replaceState(null, '', window.location.pathname);
     }
+    const select = byId('chat-document-select');
+    const showChat = () => loadChatHistory(byId('chat-messages'), select.value);
     await loadDocuments('chat-document-select');
+    if (state.session) showChat();
+    select.addEventListener('change', showChat);
+    bindClearChat(byId('chat-messages'), () => select.value);
     document.getElementById('chat-ask-form')?.addEventListener('submit', (e) =>
       handleAsk(e, { messagesId: 'chat-messages', inputId: 'chat-question', documentSelectId: 'chat-document-select' }));
     document.getElementById('chat-upload-form')?.addEventListener('submit', (e) => handleUpload(e, 'chat-upload-status', 'chat-document-select'));
   }
 
   if (page === 'generator') {
+    byId('gen-date').valueAsDate = new Date();
     loadGenerated();
     byId('generated-list')?.addEventListener('click', (e) => {
       const download = e.target.closest('[data-download-generated]');
@@ -801,7 +877,8 @@ async function bootstrap() {
   });
 
   document.getElementById('nav-mobile-toggle')?.addEventListener('click', () => {
-    document.querySelector('.nav-menu')?.classList.toggle('active');
+    const open = document.querySelector('.nav-menu').classList.toggle('active');
+    byId('nav-mobile-toggle').setAttribute('aria-expanded', String(open));
   });
 }
 

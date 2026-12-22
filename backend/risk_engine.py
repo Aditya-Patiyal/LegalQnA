@@ -1,23 +1,15 @@
 from __future__ import annotations
 
 import json
-import os
 from typing import Any
 
 from supabase import Client
 
 from . import db
+from .rag_pipeline import GROQ_CHAT_MODEL, get_groq_client
 
-RISK_PATTERNS = {
-    "One-sided termination rights": ["sole discretion", "terminate at any time", "without cause"],
-    "Hidden or heavy penalties": ["penalty", "late fee", "liquidated damages", "forfeit"],
-    "Broad liability exposure": ["unlimited liability", "indemnify", "hold harmless"],
-    "Weak notice protections": ["immediate effect", "without notice"],
-    "Non-refundable obligations": ["non-refundable", "no refund"],
-    "Unfair IP assignment": ["assign all rights", "work made for hire", "all intellectual property"],
-    "Auto-renewal trap": ["automatic renewal", "auto-renew", "unless cancelled in writing"],
-    "Unilateral amendment rights": ["may amend at any time", "right to modify", "change at any time"],
-}
+# Groq's free tier allows 8,000 tokens a minute, prompt and answer together.
+MAX_PROMPT_TOKENS = 4500
 
 _RISK_PROMPT = """You are a legal document risk analyst. Analyze the following legal document text and identify risks for the signing party.
 
@@ -37,60 +29,42 @@ Scoring guide:
 - 4-6: Moderate risk (some one-sided clauses, review recommended)
 - 7-10: High risk (significantly one-sided, legal advice strongly recommended)
 
+Judge what each clause means, not which words it uses: "no penalty shall apply" is not a penalty.
 Each finding must be specific (e.g. "Clause 5 gives company right to terminate without notice or cause")."""
 
 
-def _analyze_with_groq(text: str) -> dict[str, Any] | None:
-    api_key = os.getenv("GROQ_API_KEY", "").strip()
-    if not api_key:
-        return None
-    try:
-        from groq import Groq
-        client = Groq(api_key=api_key)
-        prompt = _RISK_PROMPT.format(text=text[:6000])
-        response = client.chat.completions.create(model="openai/gpt-oss-120b", messages=[{"role": "user", "content": prompt}], temperature=0.1, max_tokens=800)
-        raw = response.choices[0].message.content.strip()
-        start, end = raw.find("{"), raw.rfind("}") + 1
-        if start >= 0 and end > start:
-            raw = raw[start:end]
-        return json.loads(raw)
-    except Exception:
-        return None
+def _fit_to_limit(text: str) -> str:
+    """The start of the text, cut to roughly MAX_PROMPT_TOKENS. English runs at about
+    4 characters a token; Indian scripts can need a whole token per character."""
+    budget = MAX_PROMPT_TOKENS * 4
+    for i, char in enumerate(text):
+        budget -= 1 if char.isascii() else 4
+        if budget < 0:
+            return text[:i]
+    return text
 
 
-def _analyze_with_heuristics(text: str) -> dict[str, Any]:
-    lowered = text.lower()
-    findings: list[str] = []
-    score = 1
-    for label, patterns in RISK_PATTERNS.items():
-        if any(pattern in lowered for pattern in patterns):
-            findings.append(label)
-            score += 2
-    score = min(score, 10)
-    if not findings:
-        findings.append("No major high-risk patterns detected.")
-    return {"risk_score": score, "findings": findings, "summary": None, "analysis_method": "heuristic"}
+def _analyze_with_ai(text: str) -> dict[str, Any]:
+    client = get_groq_client()
+    if not client:
+        raise RuntimeError("Groq is not configured")
+    response = client.chat.completions.create(model=GROQ_CHAT_MODEL, messages=[{"role": "user", "content": _RISK_PROMPT.format(text=text)}], temperature=0.1, max_tokens=2000)
+    raw = response.choices[0].message.content or ""
+    result = json.loads(raw[raw.find("{"):raw.rfind("}") + 1])
+    return {
+        "risk_score": max(1, min(10, int(result["risk_score"]))),
+        "findings": [str(f) for f in result.get("findings") or []] or ["No significant risks were found."],
+        "summary": str(result.get("summary") or ""),
+    }
 
 
-def analyze_document_text(text: str) -> dict[str, object]:
-    result = _analyze_with_groq(text)
-    if result and isinstance(result.get("risk_score"), int):
-        findings = result.get("findings") or ["No significant risks identified by AI analysis."]
-        return {"risk_score": max(1, min(10, int(result["risk_score"]))), "findings": findings, "summary": result.get("summary", ""), "analysis_method": "ai"}
-    return _analyze_with_heuristics(text)
-
-
-def analyze_document(dbc: Client, document_id: int) -> dict[str, object]:
-    document = db.get_document(dbc, document_id)
-    text = (document or {}).get("extracted_text", "")
-    if not text or not text.strip():
-        return {
-            "risk_score": 1,
-            "findings": ["Document text could not be extracted or is empty. Please re-upload the document."],
-            "summary": "Unable to analyze risk: the document text is empty or could not be extracted. Please try re-uploading the document.",
-            "analysis_method": "none",
-        }
-    result = analyze_document_text(text)
-    if not result.get("summary"):
-        result["summary"] = "This risk score is based on AI analysis of clause patterns in the uploaded document. Please consult a licensed lawyer for legal advice."
-    return result
+def analyze_document(dbc: Client, document_id: int) -> dict[str, Any]:
+    """AI risk analysis. Raises if the AI is unavailable: a score guessed from
+    keywords would look just as trustworthy to the user, and isn't."""
+    text = ((db.get_document(dbc, document_id) or {}).get("extracted_text") or "").strip()
+    if not text:
+        return {"risk_score": None, "findings": [], "summary": "This document has no readable text. Please upload it again.", "percent_checked": 0}
+    checked = _fit_to_limit(text)
+    # Never round a partial check up to 100.
+    percent = 100 if len(checked) == len(text) else max(1, len(checked) * 100 // len(text))
+    return {**_analyze_with_ai(checked), "percent_checked": percent}

@@ -101,15 +101,15 @@ def insert_chat_message(db: Client, user_id: str, document_id: int | None, quest
     }).execute()
 
 
-def get_chat_history(db: Client, document_id: int, limit: int = 3) -> list[dict[str, str]]:
-    result = (
-        db.table("chat_history")
-        .select("question, answer")
-        .eq("document_id", document_id)
-        .order("created_at", desc=True)
-        .limit(limit)
-        .execute()
-    )
+def _chat(query: Any, user_id: str, document_id: int | None) -> Any:
+    """Narrow a chat_history query to one chat. No document means general law questions."""
+    query = query.eq("user_id", user_id)
+    return query.is_("document_id", "null") if document_id is None else query.eq("document_id", document_id)
+
+
+def get_chat_history(db: Client, user_id: str, document_id: int | None, limit: int = 3) -> list[dict[str, str]]:
+    query = _chat(db.table("chat_history").select("question, answer"), user_id, document_id)
+    result = query.order("created_at", desc=True).limit(limit).execute()
     history: list[dict[str, str]] = []
     for row in reversed(result.data):
         history.append({"role": "user", "content": row["question"]})
@@ -117,8 +117,8 @@ def get_chat_history(db: Client, document_id: int, limit: int = 3) -> list[dict[
     return history
 
 
-def delete_chat_history(db: Client, document_id: int) -> None:
-    db.table("chat_history").delete().eq("document_id", document_id).execute()
+def delete_chat_history(db: Client, user_id: str, document_id: int | None) -> None:
+    _chat(db.table("chat_history").delete(), user_id, document_id).execute()
 
 
 def insert_generated_document(db: Client, user_id: str, template_type: str, storage_path: str, input_json: dict[str, Any]) -> dict[str, Any]:

@@ -27,9 +27,11 @@ class LawSection:
         return asdict(self)
 
 
+# Section numbers checked against the UP Police BNS/IPC correspondence table.
+# "punishment" is the old IPC one; "bns_punishment" is set only where the BNS differs.
 IPC_TO_BNS_MAP: dict[str, dict[str, Any]] = {
     "302": {
-        "bns_section": "103",
+        "bns_section": "103(1)",
         "title": "Murder",
         "description": "Whoever commits murder shall be punished with death, or imprisonment for life, and shall also be liable to fine.",
         "category": "offenses_against_body",
@@ -38,6 +40,7 @@ IPC_TO_BNS_MAP: dict[str, dict[str, Any]] = {
     },
     "304": {
         "bns_section": "105",
+        "bns_punishment": "With intention: imprisonment for life, or 5 to 10 years, and fine. With knowledge only: up to 10 years, and fine",
         "title": "Culpable Homicide not amounting to Murder",
         "description": "Whoever commits culpable homicide not amounting to murder shall be punished with imprisonment for life, or imprisonment up to 10 years, and fine.",
         "category": "offenses_against_body",
@@ -53,7 +56,7 @@ IPC_TO_BNS_MAP: dict[str, dict[str, Any]] = {
         "keywords": ["suicide", "abetment", "instigation"],
     },
     "307": {
-        "bns_section": "109",
+        "bns_section": "109(1)",
         "title": "Attempt to Murder",
         "description": "Whoever does any act with such intention or knowledge, and under such circumstances that, if he by that act caused death, he would be guilty of murder, shall be punished.",
         "category": "offenses_against_body",
@@ -69,7 +72,7 @@ IPC_TO_BNS_MAP: dict[str, dict[str, Any]] = {
         "keywords": ["assault", "woman", "modesty", "outrage", "molestation"],
     },
     "376": {
-        "bns_section": "63",
+        "bns_section": "64",
         "title": "Rape",
         "description": "A man is said to commit rape if he has sexual intercourse with a woman under circumstances falling under any of the descriptions specified.",
         "category": "offenses_against_women",
@@ -77,7 +80,8 @@ IPC_TO_BNS_MAP: dict[str, dict[str, Any]] = {
         "keywords": ["rape", "sexual assault", "consent", "woman"],
     },
     "379": {
-        "bns_section": "303",
+        "bns_section": "303(2)",
+        "bns_punishment": "Imprisonment up to 3 years, or fine, or both; repeat conviction: 1 to 5 years, and fine. First-time theft under Rs. 5,000 with the property returned: community service",
         "title": "Theft",
         "description": "Whoever commits theft shall be punished with imprisonment up to 3 years, or with fine, or with both.",
         "category": "offenses_against_property",
@@ -93,15 +97,16 @@ IPC_TO_BNS_MAP: dict[str, dict[str, Any]] = {
         "keywords": ["theft", "house", "dwelling", "burglary"],
     },
     "384": {
-        "bns_section": "308",
+        "bns_section": "308(2)",
+        "bns_punishment": "Imprisonment up to 7 years, or fine, or both",
         "title": "Extortion",
-        "description": "Whoever commits extortion shall be punished with imprisonment up to 3 years, or with fine, or with both.",
+        "description": "Whoever puts a person in fear of injury and so dishonestly induces them to hand over property commits extortion.",
         "category": "offenses_against_property",
         "punishment": "Imprisonment up to 3 years, or fine, or both",
         "keywords": ["extortion", "threat", "fear", "property"],
     },
     "392": {
-        "bns_section": "309",
+        "bns_section": "309(4)",
         "title": "Robbery",
         "description": "Whoever commits robbery shall be punished with rigorous imprisonment up to 10 years, and fine.",
         "category": "offenses_against_property",
@@ -109,15 +114,17 @@ IPC_TO_BNS_MAP: dict[str, dict[str, Any]] = {
         "keywords": ["robbery", "theft", "force", "violence"],
     },
     "406": {
-        "bns_section": "316",
+        "bns_section": "316(2)",
+        "bns_punishment": "Imprisonment up to 5 years, or fine, or both",
         "title": "Criminal Breach of Trust",
-        "description": "Whoever commits criminal breach of trust shall be punished with imprisonment up to 3 years, or with fine, or with both.",
+        "description": "Whoever, being entrusted with property, dishonestly misappropriates it or uses it in breach of that trust commits criminal breach of trust.",
         "category": "offenses_against_property",
         "punishment": "Imprisonment up to 3 years, or fine, or both",
         "keywords": ["breach of trust", "misappropriation", "entrustment"],
     },
     "415": {
-        "bns_section": "318",
+        "bns_section": "318(1)",
+        "bns_punishment": "Section 318(2): up to 3 years, or fine, or both. Section 318(4), where property is handed over: up to 7 years, and fine",
         "title": "Cheating",
         "description": "Whoever, by deceiving any person, fraudulently or dishonestly induces the person so deceived to deliver any property.",
         "category": "offenses_against_property",
@@ -125,7 +132,7 @@ IPC_TO_BNS_MAP: dict[str, dict[str, Any]] = {
         "keywords": ["cheating", "deception", "fraud", "dishonest"],
     },
     "420": {
-        "bns_section": "318",
+        "bns_section": "318(4)",
         "title": "Cheating and Dishonestly Inducing Delivery of Property",
         "description": "Whoever cheats and thereby dishonestly induces the person deceived to deliver any property to any person, or to make, alter or destroy any valuable security.",
         "category": "offenses_against_property",
@@ -141,7 +148,8 @@ IPC_TO_BNS_MAP: dict[str, dict[str, Any]] = {
         "keywords": ["cruelty", "husband", "dowry", "harassment", "matrimonial", "domestic violence"],
     },
     "499": {
-        "bns_section": "356",
+        "bns_section": "356(1)",
+        "bns_punishment": "Simple imprisonment up to 2 years, or fine, or both, or community service",
         "title": "Defamation",
         "description": "Whoever makes or publishes any imputation concerning any person intending to harm the reputation of such person.",
         "category": "defamation",
@@ -149,7 +157,8 @@ IPC_TO_BNS_MAP: dict[str, dict[str, Any]] = {
         "keywords": ["defamation", "reputation", "libel", "slander"],
     },
     "500": {
-        "bns_section": "356",
+        "bns_section": "356(2)",
+        "bns_punishment": "Simple imprisonment up to 2 years, or fine, or both, or community service",
         "title": "Punishment for Defamation",
         "description": "Whoever defames another shall be punished with simple imprisonment up to 2 years, or with fine, or with both.",
         "category": "defamation",
@@ -157,7 +166,7 @@ IPC_TO_BNS_MAP: dict[str, dict[str, Any]] = {
         "keywords": ["defamation", "punishment"],
     },
     "503": {
-        "bns_section": "351",
+        "bns_section": "351(1)",
         "title": "Criminal Intimidation",
         "description": "Whoever threatens another with any injury to his person, reputation or property, with intent to cause alarm.",
         "category": "criminal_intimidation",
@@ -165,7 +174,7 @@ IPC_TO_BNS_MAP: dict[str, dict[str, Any]] = {
         "keywords": ["threat", "intimidation", "alarm", "injury"],
     },
     "506": {
-        "bns_section": "351",
+        "bns_section": "351(2)",
         "title": "Punishment for Criminal Intimidation",
         "description": "Whoever commits the offence of criminal intimidation shall be punished with imprisonment up to 2 years, or with fine, or with both.",
         "category": "criminal_intimidation",
@@ -197,7 +206,7 @@ IPC_TO_BNS_MAP: dict[str, dict[str, Any]] = {
         "keywords": ["abetment", "instigation", "conspiracy", "aid", "facilitation"],
     },
     "120B": {
-        "bns_section": "61",
+        "bns_section": "61(2)",
         "title": "Punishment for Criminal Conspiracy",
         "description": "Whoever is a party to a criminal conspiracy to commit an offence punishable with death or imprisonment for life shall be punished in the same manner as if he had abetted such offence.",
         "category": "conspiracy",
@@ -205,15 +214,16 @@ IPC_TO_BNS_MAP: dict[str, dict[str, Any]] = {
         "keywords": ["criminal conspiracy", "conspiracy", "120B", "joint plan"],
     },
     "323": {
-        "bns_section": "115",
+        "bns_section": "115(2)",
+        "bns_punishment": "Imprisonment up to 1 year, or fine up to Rs. 10,000, or both",
         "title": "Voluntarily Causing Hurt",
-        "description": "Whoever voluntarily causes hurt shall be punished with imprisonment of either description up to 1 year, or with fine up to 1000 rupees, or with both.",
+        "description": "Whoever voluntarily causes bodily pain, disease or infirmity to any person.",
         "category": "offenses_against_body",
         "punishment": "Imprisonment up to 1 year, or fine up to Rs. 1000, or both",
         "keywords": ["hurt", "assault", "bodily harm", "injury", "beat"],
     },
     "325": {
-        "bns_section": "116",
+        "bns_section": "117(2)",
         "title": "Voluntarily Causing Grievous Hurt",
         "description": "Whoever voluntarily causes grievous hurt shall be punished with imprisonment up to 7 years, and fine.",
         "category": "offenses_against_body",
@@ -221,7 +231,8 @@ IPC_TO_BNS_MAP: dict[str, dict[str, Any]] = {
         "keywords": ["grievous hurt", "serious injury", "broken bone", "permanent disability"],
     },
     "326": {
-        "bns_section": "117",
+        "bns_section": "118(2)",
+        "bns_punishment": "The BNS changed this punishment; check the current text of Section 118(2)",
         "title": "Voluntarily Causing Grievous Hurt by Dangerous Weapons or Means",
         "description": "Whoever causes grievous hurt by means of any instrument for shooting, stabbing or cutting, or any instrument which is likely to cause death, or by fire, heated substance, poison, explosive, or acid.",
         "category": "offenses_against_body",
@@ -261,7 +272,7 @@ IPC_TO_BNS_MAP: dict[str, dict[str, Any]] = {
         "keywords": ["rape", "sexual assault", "consent", "definition", "sexual violence"],
     },
     "376D": {
-        "bns_section": "70",
+        "bns_section": "70(1)",
         "title": "Gang Rape",
         "description": "Where a woman is raped by one or more persons constituting a group or acting in furtherance of a common intention, each person shall be deemed to have committed the offence of rape.",
         "category": "offenses_against_women",
@@ -269,7 +280,7 @@ IPC_TO_BNS_MAP: dict[str, dict[str, Any]] = {
         "keywords": ["gang rape", "group", "common intention", "multiple perpetrators"],
     },
     "395": {
-        "bns_section": "310",
+        "bns_section": "310(2)",
         "title": "Dacoity",
         "description": "When five or more persons conjointly commit or attempt to commit a robbery, or where the whole number of persons conjointly committing or attempting to commit a robbery and aiding such commission is five or more.",
         "category": "offenses_against_property",
@@ -277,7 +288,7 @@ IPC_TO_BNS_MAP: dict[str, dict[str, Any]] = {
         "keywords": ["dacoity", "robbery", "five persons", "gang robbery", "armed robbery"],
     },
     "409": {
-        "bns_section": "316",
+        "bns_section": "316(5)",
         "title": "Criminal Breach of Trust by Public Servant or Banker",
         "description": "Whoever, being in any manner entrusted with property in his capacity as a public servant, banker, merchant, broker, attorney or agent, commits criminal breach of trust in respect of that property.",
         "category": "offenses_against_property",
@@ -285,7 +296,7 @@ IPC_TO_BNS_MAP: dict[str, dict[str, Any]] = {
         "keywords": ["criminal breach of trust", "public servant", "banker", "misappropriation", "embezzlement"],
     },
     "411": {
-        "bns_section": "317",
+        "bns_section": "317(2)",
         "title": "Dishonestly Receiving Stolen Property",
         "description": "Whoever dishonestly receives or retains any stolen property, knowing or having reason to believe the same to be stolen property, shall be punished.",
         "category": "offenses_against_property",
@@ -293,7 +304,8 @@ IPC_TO_BNS_MAP: dict[str, dict[str, Any]] = {
         "keywords": ["stolen property", "receiving stolen", "dishonestly", "handler"],
     },
     "463": {
-        "bns_section": "334",
+        "bns_section": "336(1)",
+        "bns_punishment": "Section 336(2): up to 2 years, or fine, or both. Section 336(3), forgery for cheating: up to 7 years, and fine",
         "title": "Forgery",
         "description": "Whoever makes any false document or false electronic record or part of a document with intent to cause damage or injury to the public or to any person, or to support any claim or title, or to cause any person to part with property.",
         "category": "forgery",
@@ -309,7 +321,7 @@ IPC_TO_BNS_MAP: dict[str, dict[str, Any]] = {
         "keywords": ["forgery", "valuable security", "will", "bond", "fake will"],
     },
     "468": {
-        "bns_section": "339",
+        "bns_section": "336(3)",
         "title": "Forgery for Purpose of Cheating",
         "description": "Whoever commits forgery, intending that the document or electronic record forged shall be used for the purpose of cheating, shall be punished.",
         "category": "forgery",
@@ -317,7 +329,7 @@ IPC_TO_BNS_MAP: dict[str, dict[str, Any]] = {
         "keywords": ["forgery", "cheating", "fraud", "fake document for cheating"],
     },
     "471": {
-        "bns_section": "341",
+        "bns_section": "340(2)",
         "title": "Using as Genuine a Forged Document",
         "description": "Whoever fraudulently or dishonestly uses as genuine, any document or electronic record which he knows or has reason to believe to be a forged document or electronic record.",
         "category": "forgery",
@@ -412,7 +424,7 @@ CRPC_TO_BNSS_MAP: dict[str, dict[str, Any]] = {
         "keywords": ["accused", "examination", "statement", "313"],
     },
     "436": {
-        "bnss_section": "480",
+        "bnss_section": "478",
         "title": "Bail in Bailable Offences",
         "description": "When any person accused of a bailable offence is arrested or detained, he shall be released on bail.",
         "category": "bail",
@@ -614,10 +626,47 @@ def normalize_section_number(section: str) -> str:
     return section
 
 
+def _strip_subsection(section: str) -> str:
+    return section.split("(")[0]
+
+
+def _find_by_new_section(mapping: dict[str, dict[str, Any]], key: str, section: str) -> tuple[str, dict[str, Any]] | None:
+    """(old section, data) for a BNS/BNSS section. An exact sub-section wins, then
+    any entry under the same main section."""
+    for old_section, data in mapping.items():
+        if data[key] == section:
+            return old_section, data
+    for old_section, data in mapping.items():
+        if _strip_subsection(data[key]) == _strip_subsection(section):
+            return old_section, data
+    return None
+
+
+def new_law_for(act_short: str, section: str) -> dict[str, Any] | None:
+    """The current-law equivalent of an IPC or CrPC section."""
+    if act_short == "IPC" and section in IPC_TO_BNS_MAP:
+        data = IPC_TO_BNS_MAP[section]
+        return {
+            "act": "Bharatiya Nyaya Sanhita, 2023",
+            "act_short": "BNS",
+            "section": data["bns_section"],
+            "punishment": data.get("bns_punishment") or data.get("punishment"),
+        }
+    if act_short == "CrPC" and section in CRPC_TO_BNSS_MAP:
+        return {
+            "act": "Bharatiya Nagarik Suraksha Sanhita, 2023",
+            "act_short": "BNSS",
+            "section": CRPC_TO_BNSS_MAP[section]["bnss_section"],
+        }
+    return None
+
+
 def lookup_ipc_section(section: str) -> dict[str, Any] | None:
     """Look up an IPC section and return its details with BNS mapping."""
     normalized = normalize_section_number(section)
     
+    if normalized not in IPC_TO_BNS_MAP:
+        normalized = _strip_subsection(normalized)
     if normalized in IPC_TO_BNS_MAP:
         data = IPC_TO_BNS_MAP[normalized]
         return {
@@ -630,11 +679,7 @@ def lookup_ipc_section(section: str) -> dict[str, Any] | None:
             "category": data["category"],
             "punishment": data.get("punishment"),
             "keywords": data.get("keywords", []),
-            "new_law": {
-                "act": "Bharatiya Nyaya Sanhita, 2023",
-                "act_short": "BNS",
-                "section": data["bns_section"],
-            },
+            "new_law": new_law_for("IPC", normalized),
         }
     return None
 
@@ -643,24 +688,25 @@ def lookup_bns_section(section: str) -> dict[str, Any] | None:
     """Look up a BNS section and return its details with IPC mapping."""
     normalized = normalize_section_number(section)
     
-    for ipc_section, data in IPC_TO_BNS_MAP.items():
-        if data["bns_section"] == normalized:
-            return {
-                "found": True,
-                "act": "Bharatiya Nyaya Sanhita, 2023",
-                "act_short": "BNS",
-                "section": normalized,
-                "title": data["title"],
-                "description": data["description"],
-                "category": data["category"],
-                "punishment": data.get("punishment"),
-                "keywords": data.get("keywords", []),
-                "old_law": {
-                    "act": "Indian Penal Code, 1860",
-                    "act_short": "IPC",
-                    "section": ipc_section,
-                },
-            }
+    match = _find_by_new_section(IPC_TO_BNS_MAP, "bns_section", normalized)
+    if match:
+        ipc_section, data = match
+        return {
+            "found": True,
+            "act": "Bharatiya Nyaya Sanhita, 2023",
+            "act_short": "BNS",
+            "section": data["bns_section"],
+            "title": data["title"],
+            "description": data["description"],
+            "category": data["category"],
+            "punishment": data.get("bns_punishment") or data.get("punishment"),
+            "keywords": data.get("keywords", []),
+            "old_law": {
+                "act": "Indian Penal Code, 1860",
+                "act_short": "IPC",
+                "section": ipc_section,
+            },
+        }
     return None
 
 
@@ -668,6 +714,8 @@ def lookup_crpc_section(section: str) -> dict[str, Any] | None:
     """Look up a CrPC section and return its details with BNSS mapping."""
     normalized = normalize_section_number(section)
     
+    if normalized not in CRPC_TO_BNSS_MAP:
+        normalized = _strip_subsection(normalized)
     if normalized in CRPC_TO_BNSS_MAP:
         data = CRPC_TO_BNSS_MAP[normalized]
         return {
@@ -679,11 +727,7 @@ def lookup_crpc_section(section: str) -> dict[str, Any] | None:
             "description": data["description"],
             "category": data["category"],
             "keywords": data.get("keywords", []),
-            "new_law": {
-                "act": "Bharatiya Nagarik Suraksha Sanhita, 2023",
-                "act_short": "BNSS",
-                "section": data["bnss_section"],
-            },
+            "new_law": new_law_for("CrPC", normalized),
         }
     return None
 
@@ -692,23 +736,24 @@ def lookup_bnss_section(section: str) -> dict[str, Any] | None:
     """Look up a BNSS section and return its details with CrPC mapping."""
     normalized = normalize_section_number(section)
     
-    for crpc_section, data in CRPC_TO_BNSS_MAP.items():
-        if data["bnss_section"] == normalized:
-            return {
-                "found": True,
-                "act": "Bharatiya Nagarik Suraksha Sanhita, 2023",
-                "act_short": "BNSS",
-                "section": normalized,
-                "title": data["title"],
-                "description": data["description"],
-                "category": data["category"],
-                "keywords": data.get("keywords", []),
-                "old_law": {
-                    "act": "Code of Criminal Procedure, 1973",
-                    "act_short": "CrPC",
-                    "section": crpc_section,
-                },
-            }
+    match = _find_by_new_section(CRPC_TO_BNSS_MAP, "bnss_section", normalized)
+    if match:
+        crpc_section, data = match
+        return {
+            "found": True,
+            "act": "Bharatiya Nagarik Suraksha Sanhita, 2023",
+            "act_short": "BNSS",
+            "section": data["bnss_section"],
+            "title": data["title"],
+            "description": data["description"],
+            "category": data["category"],
+            "keywords": data.get("keywords", []),
+            "old_law": {
+                "act": "Code of Criminal Procedure, 1973",
+                "act_short": "CrPC",
+                "section": crpc_section,
+            },
+        }
     return None
 
 
@@ -768,33 +813,33 @@ def lookup_section(query: str) -> dict[str, Any] | None:
     - "IPC 420", "Section 420 IPC", "420 IPC"
     - "BNS 318", "Section 318 BNS"
     - "CrPC 154", "Section 154 CrPC"
-    - "BNSS 173"
+    - "BNSS 173", "BNS 318(4)"
     - "RTI Section 7", "POCSO 3", "Article 21"
     - "Section 138 NI Act", "IT Act 66"
     """
     query = query.strip().upper()
 
-    ipc_match = re.search(r"(?:IPC|INDIAN\s*PENAL\s*CODE)\s*(?:SECTION|SEC\.?|S\.?)?\s*(\d+[A-Z]?)", query)
+    ipc_match = re.search(r"(?:IPC|INDIAN\s*PENAL\s*CODE)\s*(?:SECTION|SEC\.?|S\.?)?\s*(\d+[A-Z]?(?:\((?:\d{1,2}[A-Z]?|[A-Z])\))*)", query)
     if not ipc_match:
-        ipc_match = re.search(r"(?:SECTION|SEC\.?|S\.?)?\s*(\d+[A-Z]?)\s*(?:OF\s*)?(?:IPC|INDIAN\s*PENAL\s*CODE)", query)
+        ipc_match = re.search(r"(?:SECTION|SEC\.?|S\.?)?\s*(\d+[A-Z]?(?:\((?:\d{1,2}[A-Z]?|[A-Z])\))*)\s*(?:OF\s*)?(?:IPC|INDIAN\s*PENAL\s*CODE)", query)
     if ipc_match:
         return lookup_ipc_section(ipc_match.group(1))
 
-    bns_match = re.search(r"(?:BNS|BHARATIYA\s*NYAYA\s*SANHITA)\s*(?:SECTION|SEC\.?|S\.?)?\s*(\d+[A-Z]?)", query)
+    bns_match = re.search(r"(?:BNS\b|BHARATIYA\s*NYAYA\s*SANHITA)\s*(?:SECTION|SEC\.?|S\.?)?\s*(\d+[A-Z]?(?:\((?:\d{1,2}[A-Z]?|[A-Z])\))*)", query)
     if not bns_match:
-        bns_match = re.search(r"(?:SECTION|SEC\.?|S\.?)?\s*(\d+[A-Z]?)\s*(?:OF\s*)?(?:BNS|BHARATIYA\s*NYAYA\s*SANHITA)", query)
+        bns_match = re.search(r"(?:SECTION|SEC\.?|S\.?)?\s*(\d+[A-Z]?(?:\((?:\d{1,2}[A-Z]?|[A-Z])\))*)\s*(?:OF\s*)?(?:BNS\b|BHARATIYA\s*NYAYA\s*SANHITA)", query)
     if bns_match:
         return lookup_bns_section(bns_match.group(1))
 
-    crpc_match = re.search(r"(?:CRPC|CR\.?P\.?C\.?|CRIMINAL\s*PROCEDURE\s*CODE)\s*(?:SECTION|SEC\.?|S\.?)?\s*(\d+[A-Z]?)", query)
+    crpc_match = re.search(r"(?:CRPC|CR\.?P\.?C\.?|CRIMINAL\s*PROCEDURE\s*CODE)\s*(?:SECTION|SEC\.?|S\.?)?\s*(\d+[A-Z]?(?:\((?:\d{1,2}[A-Z]?|[A-Z])\))*)", query)
     if not crpc_match:
-        crpc_match = re.search(r"(?:SECTION|SEC\.?|S\.?)?\s*(\d+[A-Z]?)\s*(?:OF\s*)?(?:CRPC|CR\.?P\.?C\.?)", query)
+        crpc_match = re.search(r"(?:SECTION|SEC\.?|S\.?)?\s*(\d+[A-Z]?(?:\((?:\d{1,2}[A-Z]?|[A-Z])\))*)\s*(?:OF\s*)?(?:CRPC|CR\.?P\.?C\.?)", query)
     if crpc_match:
         return lookup_crpc_section(crpc_match.group(1))
 
-    bnss_match = re.search(r"(?:BNSS|BHARATIYA\s*NAGARIK\s*SURAKSHA\s*SANHITA)\s*(?:SECTION|SEC\.?|S\.?)?\s*(\d+[A-Z]?)", query)
+    bnss_match = re.search(r"(?:BNSS|BHARATIYA\s*NAGARIK\s*SURAKSHA\s*SANHITA)\s*(?:SECTION|SEC\.?|S\.?)?\s*(\d+[A-Z]?(?:\((?:\d{1,2}[A-Z]?|[A-Z])\))*)", query)
     if not bnss_match:
-        bnss_match = re.search(r"(?:SECTION|SEC\.?|S\.?)?\s*(\d+[A-Z]?)\s*(?:OF\s*)?(?:BNSS)", query)
+        bnss_match = re.search(r"(?:SECTION|SEC\.?|S\.?)?\s*(\d+[A-Z]?(?:\((?:\d{1,2}[A-Z]?|[A-Z])\))*)\s*(?:OF\s*)?(?:BNSS)", query)
     if bnss_match:
         return lookup_bnss_section(bnss_match.group(1))
 
@@ -806,7 +851,7 @@ def lookup_section(query: str) -> dict[str, Any] | None:
                 if result:
                     return result
 
-    section_only = re.search(r"(?:SECTION|SEC\.?|S\.?)?\s*(\d+[A-Z]?)", query)
+    section_only = re.search(r"(?:SECTION|SEC\.?|S\.?)?\s*(\d+[A-Z]?(?:\((?:\d{1,2}[A-Z]?|[A-Z])\))*)", query)
     if section_only:
         section = section_only.group(1)
         result = lookup_ipc_section(section)

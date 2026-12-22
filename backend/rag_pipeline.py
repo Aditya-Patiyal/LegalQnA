@@ -10,7 +10,7 @@ from . import db
 from .hallucination_guard import guard_response
 from .hybrid_retrieval import search_with_expansion
 from .embeddings import query_document_chunks
-from .indian_law_kb import lookup_section, search_law_by_topic, semantic_search_laws
+from .indian_law_kb import lookup_section, new_law_for, search_law_by_topic, semantic_search_laws
 
 GROQ_CHAT_MODEL = "openai/gpt-oss-120b"
 
@@ -112,12 +112,15 @@ def spot_legal_issues(question: str) -> list[str]:
 
 
 def detect_query_type(question: str) -> str:
+    """Whether a question about a selected document also needs Indian law.
+
+    The document is always read: the user chose it. "Section 5" or "penalty" alone
+    usually means the document's own terms, so neither counts as a law question."""
     question_lower = question.lower()
     law_indicators = [
         r"\bipc\b", r"\bbns\b", r"\bcrpc\b", r"\bbnss\b", r"\bbsa\b",
-        r"\bsection\s*\d+", r"\bsec\.?\s*\d+",
-        r"\bindian\s*penal\s*code\b", r"\bcriminal\s*procedure\b",
-        r"\bwhat\s*is\s*(?:the\s*)?(?:punishment|penalty)\b",
+        r"\bindian\s*penal\s*code\b", r"\bcriminal\s*procedure\b", r"\bindian\s*laws?\b",
+        r"\bbharatiya\b", r"\bwhat\s*is\s*(?:the\s*)?punishment\b",
         r"\bwhich\s*(?:section|law|act)\b",
         r"\bunder\s*which\s*(?:section|law)\b",
         r"\bconstitution\b", r"\bfundamental\s*right", r"\barticle\s*\d+",
@@ -134,20 +137,8 @@ def detect_query_type(question: str) -> str:
         r"\bcriminal\s*conspiracy\b", r"\bdacoity\b",
         r"\bevidence\s*act\b", r"\bsakshya\b",
     ]
-    doc_indicators = [
-        r"\bthis\s*(?:document|contract|agreement)\b",
-        r"\bmy\s*(?:document|contract|agreement)\b",
-        r"\buploaded\b", r"\bin\s*the\s*(?:document|contract|file)\b",
-        r"\baccording\s*to\s*(?:this|the)\s*(?:document|contract)\b",
-        r"\bwhat\s*does\s*(?:this|the)\s*(?:document|contract)\s*say\b",
-        r"\bclause\s*(?:in|of)\s*(?:this|the|my)\b",
-    ]
-    has_law = any(re.search(p, question_lower) for p in law_indicators)
-    has_doc = any(re.search(p, question_lower) for p in doc_indicators)
-    if has_law and has_doc:
+    if any(re.search(p, question_lower) for p in law_indicators):
         return "document_plus_law"
-    if has_law:
-        return "law_only"
     return "document_only"
 
 
@@ -164,9 +155,17 @@ def extract_section_references(question: str) -> list[str]:
     return list(set(refs))
 
 
-def get_law_context(question: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+_FOLLOW_UP = re.compile(r"\b(?:it|its|this|that|these|those|they|them|same)\b|^(?:and|what about|how about)\b", re.IGNORECASE)
+
+
+def get_law_context(question: str, history: list[dict[str, str]] | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     section_lookups = []
     section_result = lookup_section(question)
+    if not section_result and history and _FOLLOW_UP.search(question):
+        # "What is the punishment for it?" — the section is in the previous question.
+        previous = next((m["content"] for m in reversed(history) if m["role"] == "user"), "")
+        section_result = lookup_section(previous)
+        question = f"{previous} {question}"
     if section_result:
         section_lookups.append(section_result)
     for ref in extract_section_references(question):
@@ -186,15 +185,22 @@ def get_law_context(question: str) -> tuple[list[dict[str, Any]], list[dict[str,
     for result in topic_results:
         key = (result.get("act", ""), result.get("section", ""))
         if key not in seen_sections:
-            combined_semantic.append({"source": "topic_search", **result})
+            combined_semantic.append({"source": "topic_search", **result, "new_law": new_law_for(*key)})
             seen_sections.add(key)
     for result in semantic_results:
         meta = result.get("metadata", {})
         key = (meta.get("act_short", ""), meta.get("section", ""))
         if key not in seen_sections:
-            combined_semantic.append({"source": "semantic_search", "act": meta.get("act"), "section": meta.get("section"), "title": meta.get("title"), "text": result.get("text"), "relevance_score": result.get("relevance_score", 0)})
+            combined_semantic.append({"source": "semantic_search", "act": meta.get("act"), "section": meta.get("section"), "title": meta.get("title"), "text": result.get("text"), "relevance_score": result.get("relevance_score", 0), "new_law": new_law_for(*key)})
             seen_sections.add(key)
     return section_lookups, combined_semantic[:5]
+
+
+def _format_new_law(new_law: dict[str, Any]) -> str:
+    text = f"New Law Equivalent (in force since 1 July 2024): Section {new_law['section']} of {new_law['act']}\n"
+    if new_law.get("punishment"):
+        text += f"Punishment under the new law: {new_law['punishment']}\n"
+    return text
 
 
 def format_law_context(section_lookups: list[dict[str, Any]], semantic_results: list[dict[str, Any]]) -> str:
@@ -206,7 +212,7 @@ def format_law_context(section_lookups: list[dict[str, Any]], semantic_results: 
             if section.get("punishment"):
                 text += f"Punishment: {section.get('punishment')}\n"
             if section.get("new_law"):
-                text += f"New Law Equivalent: Section {section['new_law']['section']} of {section['new_law']['act']}\n"
+                text += _format_new_law(section["new_law"])
             if section.get("old_law"):
                 text += f"Old Law Equivalent: Section {section['old_law']['section']} of {section['old_law']['act']}\n"
             parts.append(text)
@@ -220,6 +226,8 @@ def format_law_context(section_lookups: list[dict[str, Any]], semantic_results: 
                 text += f"Description: {result.get('description')}\n"
             if result.get("text"):
                 text += f"Text: {result.get('text')}\n"
+            if result.get("new_law"):
+                text += _format_new_law(result["new_law"])
             parts.append(text)
     return "\n".join(parts)
 
@@ -336,14 +344,12 @@ def _resolve_doc_sources(dbc: Client, document_id: int, user_id: str, question: 
 
 def answer_question(dbc: Client, user_id: str, document_id: int, question: str, history: list[dict[str, str]] | None = None) -> dict[str, Any]:
     query_type = detect_query_type(question)
-    doc_sources: list[dict[str, Any]] = []
+    doc_sources = _resolve_doc_sources(dbc, document_id, user_id, question)
     section_lookups: list[dict[str, Any]] = []
     semantic_law_results: list[dict[str, Any]] = []
 
-    if query_type in ("document_only", "document_plus_law"):
-        doc_sources = _resolve_doc_sources(dbc, document_id, user_id, question)
-    if query_type in ("law_only", "document_plus_law"):
-        section_lookups, semantic_law_results = get_law_context(question)
+    if query_type == "document_plus_law":
+        section_lookups, semantic_law_results = get_law_context(question, history)
 
     messages = build_messages(question, doc_sources, section_lookups, semantic_law_results, query_type, history)
 
@@ -385,14 +391,12 @@ def _stream_llm_answer(messages: list[dict[str, str]], question: str) -> Generat
 
 def stream_answer_question(dbc: Client, user_id: str, document_id: int, question: str, history: list[dict[str, str]] | None = None) -> Generator[dict[str, Any], None, None]:
     query_type = detect_query_type(question)
-    doc_sources: list[dict[str, Any]] = []
+    doc_sources = _resolve_doc_sources(dbc, document_id, user_id, question)
     section_lookups: list[dict[str, Any]] = []
     semantic_law_results: list[dict[str, Any]] = []
 
-    if query_type in ("document_only", "document_plus_law"):
-        doc_sources = _resolve_doc_sources(dbc, document_id, user_id, question)
-    if query_type in ("law_only", "document_plus_law"):
-        section_lookups, semantic_law_results = get_law_context(question)
+    if query_type == "document_plus_law":
+        section_lookups, semantic_law_results = get_law_context(question, history)
 
     messages = build_messages(question, doc_sources, section_lookups, semantic_law_results, query_type, history)
 
@@ -409,9 +413,9 @@ def stream_answer_question(dbc: Client, user_id: str, document_id: int, question
     }
 
 
-def answer_law_question(question: str) -> dict[str, Any]:
-    section_lookups, semantic_results = get_law_context(question)
-    messages = build_messages(question, [], section_lookups, semantic_results, "law_only")
+def answer_law_question(question: str, history: list[dict[str, str]] | None = None) -> dict[str, Any]:
+    section_lookups, semantic_results = get_law_context(question, history)
+    messages = build_messages(question, [], section_lookups, semantic_results, "law_only", history)
     failed = False
     try:
         answer = guard_response(generate_llm_response(messages), question)
@@ -422,9 +426,9 @@ def answer_law_question(question: str) -> dict[str, Any]:
     return {"answer": answer, "law_references": {"section_lookups": section_lookups, "semantic_results": semantic_results}, "failed": failed}
 
 
-def stream_law_question(question: str) -> Generator[dict[str, Any], None, None]:
-    section_lookups, semantic_results = get_law_context(question)
-    messages = build_messages(question, [], section_lookups, semantic_results, "law_only")
+def stream_law_question(question: str, history: list[dict[str, str]] | None = None) -> Generator[dict[str, Any], None, None]:
+    section_lookups, semantic_results = get_law_context(question, history)
+    messages = build_messages(question, [], section_lookups, semantic_results, "law_only", history)
     failed = yield from _stream_llm_answer(messages, question)
     if failed:
         section_lookups, semantic_results = [], []

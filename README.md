@@ -52,6 +52,12 @@ and fill in `SUPABASE_URL`/`SUPABASE_ANON_KEY` (the public anon key — safe to
 ship in frontend code). Serve `frontend/` with any static server, e.g.
 `npx serve frontend`.
 
+Run the tests (no keys or network needed; GitHub also runs them on every push):
+
+```bash
+pip install pytest && python -m pytest tests
+```
+
 ## Deploying
 
 **Backend (Render):** connect this repo, Render will detect `render.yaml`.

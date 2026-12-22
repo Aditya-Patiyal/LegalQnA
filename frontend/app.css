@@ -164,3 +164,6 @@
 .chatbot-thinking { color: var(--text-secondary); animation: thinking 1.4s ease-in-out infinite; }
 @keyframes thinking { 50% { opacity: 0.65; } }
 @media (prefers-reduced-motion: reduce) { .chatbot-thinking { animation: none; } }
+
+.chat-tools { display: flex; justify-content: flex-end; min-height: 28px; padding: 0 4px; }
+.analysis-note { color: #fcd34d; font-size: 0.875rem; }

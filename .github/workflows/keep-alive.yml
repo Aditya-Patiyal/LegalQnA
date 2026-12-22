@@ -2,9 +2,10 @@ name: Keep backend awake
 
 on:
   schedule:
-    # Every 10 minutes, day-round. Render's free tier sleeps after 15
-    # minutes of no traffic, so this keeps it warm for demos/reviews.
-    - cron: "*/10 * * * *"
+    # Every 10 minutes, 7:30am to about 11:30pm IST. Render's free tier sleeps after
+    # 15 minutes without traffic, and all free apps in a workspace share 750 hours a
+    # month. Daytime only caps this app near 500, leaving hours for the others.
+    - cron: "*/10 2-17 * * *"
   workflow_dispatch: {}
 
 jobs:

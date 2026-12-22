@@ -6,7 +6,7 @@ import tempfile
 from typing import Any
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
@@ -24,7 +24,8 @@ from .rate_limit import check_ai_limit
 from .rag_pipeline import answer_law_question, answer_question, stream_answer_question, stream_law_question, unavailable_message
 from .risk_engine import analyze_document
 
-app = FastAPI(title="Legal AI Platform", version="2.0.0")
+# The API serves only our own site, so its docs pages are not published.
+app = FastAPI(title="Legal AI Platform", version="2.0.0", docs_url=None, redoc_url=None, openapi_url=None)
 
 app.add_middleware(
     CORSMiddleware,
@@ -39,9 +40,10 @@ def get_db(user: CurrentUser = Depends(get_current_user)):
     return db.get_user_client(user.access_token), user
 
 
-def get_db_for_ai(ctx=Depends(get_db)):
+def get_db_for_ai(request: Request, ctx=Depends(get_db)):
     """Signed-in user, counted against their AI request limit."""
-    check_ai_limit(ctx[1].id)
+    # Cloudflare, in front of Render, sets this header itself, so visitors can't fake it.
+    check_ai_limit(ctx[1].id, request.headers.get("cf-connecting-ip"))
     return ctx
 
 
@@ -167,7 +169,7 @@ def delete_document(document_id: int, ctx=Depends(get_db)) -> dict[str, str]:
 def delete_chat_history(document_id: int, ctx=Depends(get_db)) -> dict[str, str]:
     dbc, user = ctx
     _own_document(dbc, user, document_id)
-    db.delete_chat_history(dbc, document_id)
+    db.delete_chat_history(dbc, user.id, document_id)
     return {"message": "Chat history cleared"}
 
 
@@ -175,14 +177,45 @@ def delete_chat_history(document_id: int, ctx=Depends(get_db)) -> dict[str, str]
 def chat_history(document_id: int, ctx=Depends(get_db)) -> dict[str, Any]:
     dbc, user = ctx
     _own_document(dbc, user, document_id)
-    return {"messages": db.get_chat_history(dbc, document_id, limit=50)}
+    return {"messages": db.get_chat_history(dbc, user.id, document_id, limit=50)}
+
+
+@app.get("/api/chat-history")
+def law_chat_history(ctx=Depends(get_db)) -> dict[str, Any]:
+    dbc, user = ctx
+    return {"messages": db.get_chat_history(dbc, user.id, None, limit=50)}
+
+
+@app.delete("/api/chat-history")
+def delete_law_chat_history(ctx=Depends(get_db)) -> dict[str, str]:
+    dbc, user = ctx
+    db.delete_chat_history(dbc, user.id, None)
+    return {"message": "Chat history cleared"}
+
+
+def _stream_and_save(events, dbc, user: CurrentUser, document_id: int | None, question: str):
+    """Pass an answer to the browser as it arrives, then save it to the chat."""
+    full_answer: list[str] = []
+    final_event: dict[str, Any] = {}
+    for event in events:
+        if event["type"] == "token":
+            full_answer.append(event["content"])
+        else:
+            final_event = event
+        yield f"data: {json.dumps(event)}\n\n"
+    # Don't save "we're busy" messages as answers; they'd feed into later replies.
+    if full_answer and not final_event.get("failed"):
+        try:
+            db.insert_chat_message(dbc, user.id, document_id, question, "".join(full_answer), final_event.get("sources", []))
+        except Exception as exc:  # the user already has their answer
+            print(f"[CHAT] Saving failed: {exc}")
 
 
 @app.post("/api/chat")
 def chat(payload: ChatRequest, ctx=Depends(get_db_for_ai)) -> dict[str, Any]:
     dbc, user = ctx
-    document = _own_document(dbc, user, payload.document_id)
-    history = db.get_chat_history(dbc, payload.document_id)
+    _own_document(dbc, user, payload.document_id)
+    history = db.get_chat_history(dbc, user.id, payload.document_id)
     result = answer_question(dbc, user.id, payload.document_id, payload.question, history=history)
     if not result["failed"]:
         db.insert_chat_message(dbc, user.id, payload.document_id, payload.question, result["answer"], result["sources"])
@@ -192,29 +225,17 @@ def chat(payload: ChatRequest, ctx=Depends(get_db_for_ai)) -> dict[str, Any]:
 @app.post("/api/chat/stream")
 def chat_stream(payload: ChatRequest, ctx=Depends(get_db_for_ai)) -> StreamingResponse:
     dbc, user = ctx
-    document = _own_document(dbc, user, payload.document_id)
-    history = db.get_chat_history(dbc, payload.document_id)
+    _own_document(dbc, user, payload.document_id)
+    history = db.get_chat_history(dbc, user.id, payload.document_id)
 
-    def event_generator():
-        full_answer: list[str] = []
-        final_event: dict[str, Any] = {}
-        for event in stream_answer_question(dbc, user.id, payload.document_id, payload.question, history=history):
-            if event["type"] == "token":
-                full_answer.append(event["content"])
-            else:
-                final_event = event
-            yield f"data: {json.dumps(event)}\n\n"
-        # Don't save "we're busy" messages as answers; they'd feed into later replies.
-        if not final_event.get("failed"):
-            db.insert_chat_message(dbc, user.id, payload.document_id, payload.question, "".join(full_answer), final_event.get("sources", []))
-
-    return StreamingResponse(event_generator(), media_type="text/event-stream")
+    events = stream_answer_question(dbc, user.id, payload.document_id, payload.question, history=history)
+    return StreamingResponse(_stream_and_save(events, dbc, user, payload.document_id, payload.question), media_type="text/event-stream")
 
 
 @app.post("/api/clauses/extract")
 def clauses(payload: ClauseRequest, ctx=Depends(get_db_for_ai)) -> dict[str, Any]:
     dbc, user = ctx
-    document = _own_document(dbc, user, payload.document_id)
+    _own_document(dbc, user, payload.document_id)
     try:
         return extract_clause(dbc, user.id, payload.document_id, payload.clause_type)
     except Exception as exc:
@@ -224,8 +245,11 @@ def clauses(payload: ClauseRequest, ctx=Depends(get_db_for_ai)) -> dict[str, Any
 @app.post("/api/risk/analyze")
 def risk(payload: RiskRequest, ctx=Depends(get_db_for_ai)) -> dict[str, Any]:
     dbc, user = ctx
-    document = _own_document(dbc, user, payload.document_id)
-    return analyze_document(dbc, payload.document_id)
+    _own_document(dbc, user, payload.document_id)
+    try:
+        return analyze_document(dbc, payload.document_id)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=unavailable_message(exc)) from exc
 
 
 @app.post("/api/generate-document")
@@ -318,13 +342,16 @@ def law_search(payload: LawSearchRequest, _ctx=Depends(get_db)) -> dict[str, Any
 
 
 @app.post("/api/law/ask")
-def law_ask(payload: LawQuestionRequest, _ctx=Depends(get_db_for_ai)) -> dict[str, Any]:
-    return answer_law_question(payload.question)
+def law_ask(payload: LawQuestionRequest, ctx=Depends(get_db_for_ai)) -> dict[str, Any]:
+    dbc, user = ctx
+    result = answer_law_question(payload.question, db.get_chat_history(dbc, user.id, None))
+    if not result["failed"]:
+        db.insert_chat_message(dbc, user.id, None, payload.question, result["answer"], [])
+    return result
 
 
 @app.post("/api/law/ask/stream")
-def law_ask_stream(payload: LawQuestionRequest, _ctx=Depends(get_db_for_ai)) -> StreamingResponse:
-    def event_generator():
-        for event in stream_law_question(payload.question):
-            yield f"data: {json.dumps(event)}\n\n"
-    return StreamingResponse(event_generator(), media_type="text/event-stream")
+def law_ask_stream(payload: LawQuestionRequest, ctx=Depends(get_db_for_ai)) -> StreamingResponse:
+    dbc, user = ctx
+    events = stream_law_question(payload.question, db.get_chat_history(dbc, user.id, None))
+    return StreamingResponse(_stream_and_save(events, dbc, user, None, payload.question), media_type="text/event-stream")

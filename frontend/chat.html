@@ -5,6 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/png" href="/logo.png" />
     <title>Chat | Legal AI Platform</title>
+    <meta name="description" content="Chat about Indian law or a document you have uploaded." />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Chat | Legal AI Platform" />
+    <meta property="og:description" content="Chat about Indian law or a document you have uploaded." />
+    <meta property="og:url" content="https://legal-qn-a-self.vercel.app/chat" />
+    <meta property="og:image" content="https://legal-qn-a-self.vercel.app/logo.png" />
+    <meta name="twitter:card" content="summary" />
     <link rel="stylesheet" href="/styles.css" />
     <link rel="stylesheet" href="/app.css" />
   </head>
@@ -23,7 +30,7 @@
           <a href="/chat" class="nav-link nav-link-active">Chat</a>
           <button class="nav-link nav-logout" id="nav-logout-btn">Logout</button>
         </div>
-        <button class="nav-mobile-toggle" id="nav-mobile-toggle"><span></span><span></span><span></span></button>
+        <button class="nav-mobile-toggle" id="nav-mobile-toggle" aria-label="Menu" aria-expanded="false"><span></span><span></span><span></span></button>
       </div>
     </nav>
 
@@ -56,11 +63,12 @@
           <div id="chat-messages" class="chatbot-messages">
             <div class="chatbot-empty"><p>Ask a question to get started</p></div>
           </div>
+          <div class="chat-tools"><button type="button" class="auth-link" id="clear-chat-btn" hidden>Clear chat</button></div>
           <div class="chatbot-input-area">
             <form id="chat-ask-form" class="chatbot-input-form">
               <div class="chatbot-input-wrapper">
-                <input type="text" id="chat-question" class="chatbot-input" placeholder="Ask a question..." />
-                <button type="submit" class="chatbot-send-btn">
+                <input type="text" id="chat-question" class="chatbot-input" aria-label="Your question" placeholder="Ask a question..." />
+                <button type="submit" class="chatbot-send-btn" aria-label="Send question">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
                 </button>
               </div>
@@ -77,9 +85,9 @@
       </footer>
     </div>
 
-    <script src="https://cdn.jsdelivr.net/npm/marked@9/marked.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked@9.1.6/marked.min.js" integrity="sha384-odPBjvtXVM/5hOYIr3A1dB+flh0c3wAT3bSesIOqEGmyUA4JoKf/YTWy0XKOYAY7" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.5.2/dist/purify.min.js" integrity="sha384-Zde7GXYEqivtf6MDEdlJYlSvFw8HvMuFNe97MxA/ZaALvsMNSB/+vUheqcIZyTlL" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js" integrity="sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p" crossorigin="anonymous"></script>
     <script src="/config.js"></script>
     <script src="/script.js"></script>
   </body>
