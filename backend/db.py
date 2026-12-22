@@ -139,3 +139,16 @@ def get_generated_document(db: Client, doc_id: int) -> dict[str, Any] | None:
 def list_generated_documents(db: Client, user_id: str) -> list[dict[str, Any]]:
     result = db.table("generated_documents").select("*").eq("user_id", user_id).order("created_at", desc=True).execute()
     return result.data
+
+
+def delete_generated_document(db: Client, doc_id: int) -> bool:
+    """True if a row was really deleted. Without the RLS delete policy Postgres
+    silently deletes nothing, so callers must check."""
+    result = db.table("generated_documents").delete().eq("id", doc_id).execute()
+    return bool(result.data)
+
+
+def delete_account(db: Client, confirm: bool) -> bool:
+    """Calls delete_my_account() in supabase/add_deletion.sql, which can only ever
+    delete the signed-in caller. Raises if that script hasn't been run."""
+    return bool(db.rpc("delete_my_account", {"confirm": confirm}).execute().data)

@@ -112,6 +112,33 @@ create policy "generated_select_own" on generated_documents
   for select using (auth.uid() = user_id);
 create policy "generated_insert_own" on generated_documents
   for insert with check (auth.uid() = user_id);
+create policy "generated_delete_own" on generated_documents
+  for delete using (auth.uid() = user_id);
+
+-- Deletes only the caller's own account. Every user table references
+-- auth.users with `on delete cascade`, so their rows go with it.
+-- Without confirm => true it does nothing and returns false; the backend uses
+-- that to check this function is installed before it removes any files.
+create or replace function public.delete_my_account(confirm boolean default false)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null then
+    raise exception 'Not signed in';
+  end if;
+  if not confirm then
+    return false;
+  end if;
+  delete from auth.users where id = auth.uid();
+  return found;
+end;
+$$;
+
+revoke all on function public.delete_my_account(boolean) from public, anon;
+grant execute on function public.delete_my_account(boolean) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Storage buckets (run once — Supabase Storage, not a SQL table)

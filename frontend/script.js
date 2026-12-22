@@ -1,4 +1,8 @@
 const cfg = window.LEGAL_AI_CONFIG;
+// Read before the Supabase client starts: it clears these values from the URL.
+const authHash = new URLSearchParams(window.location.hash.slice(1));
+const arrivedFromResetLink = authHash.get('type') === 'recovery';
+const authLinkError = authHash.get('error_description');
 const supabaseClient = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
 
 const state = {
@@ -81,45 +85,75 @@ function updateAuthUI(session) {
   });
 }
 
-async function handleSignUp(event) {
-  event.preventDefault();
-  const email = byId('auth-email').value.trim();
-  const password = byId('auth-password').value;
-  showStatus('auth-status', 'Creating account...', 'loading');
-  const { data, error } = await supabaseClient.auth.signUp({ email, password });
-  if (error) {
-    showStatus('auth-status', error.message, 'error');
-    return;
-  }
-  if (data.session) {
-    // Email confirmation is disabled, so sign-up returns a live session —
-    // the user is already logged in; take them straight to the dashboard.
-    state.session = data.session;
-    showStatus('auth-status', 'Account created — taking you in...', 'success');
-    const modal = byId('auth-modal');
-    if (modal) modal.classList.remove('open');
-    window.location.href = '/dashboard';
-    return;
-  }
-  // Email confirmation is enabled — no session yet; prompt the user to sign in.
-  showStatus('auth-status', 'Account created. Now sign in with the same email and password.', 'success');
+// One popup, four modes. Each lists the other modes the user can switch to.
+const AUTH_MODES = {
+  signin: { title: 'Sign in to Legal AI', submit: 'Sign In', busy: 'Signing in...', links: ['signup', 'forgot'] },
+  signup: { title: 'Create your account', submit: 'Create Account', busy: 'Creating account...', links: ['signin'], hint: 'Use a password of at least 6 characters.' },
+  forgot: { title: 'Reset your password', submit: 'Send reset link', busy: 'Sending...', links: ['signin'], hint: "Enter your email and we'll send you a link to choose a new password." },
+  reset: { title: 'Choose a new password', submit: 'Save new password', busy: 'Saving...', links: [], hint: 'Use a password of at least 6 characters.' },
+};
+const AUTH_LINK_TEXT = { signin: 'Back to sign in', signup: 'New here? Create an account', forgot: 'Forgot password?' };
+let authMode = 'signin';
+
+function setAuthMode(mode) {
+  authMode = mode;
+  const { title, submit, hint, links } = AUTH_MODES[mode];
+  const needsEmail = mode !== 'reset';
+  const needsPassword = mode !== 'forgot';
+  byId('auth-title').textContent = title;
+  byId('auth-submit').textContent = submit;
+  byId('auth-hint').textContent = hint || '';
+  byId('auth-email-group').style.display = needsEmail ? '' : 'none';
+  byId('auth-email').disabled = !needsEmail;
+  byId('auth-password-group').style.display = needsPassword ? '' : 'none';
+  byId('auth-password').disabled = !needsPassword;
+  byId('auth-password').value = '';
+  byId('auth-password').autocomplete = mode === 'signin' ? 'current-password' : 'new-password';
+  byId('auth-password-label').textContent = mode === 'reset' ? 'New password' : 'Password';
+  byId('auth-links').innerHTML = links.map((m) => `<button type="button" class="auth-link" data-auth-mode="${m}">${AUTH_LINK_TEXT[m]}</button>`).join('');
+  hideStatus('auth-status');
 }
 
-async function handleSignIn(event) {
+function authErrorMessage(error) {
+  // Supabase's built-in mailer only writes to the project's own team until custom SMTP is set up.
+  if (/not authorized/i.test(error.message)) return "We can't send reset emails to this address yet. Please contact the site owner.";
+  return error.name === 'AuthRetryableFetchError' || /failed to fetch|load failed|networkerror/i.test(error.message)
+    ? "We can't reach the sign-in service. Please check your connection and try again."
+    : error.message;
+}
+
+async function handleAuthSubmit(event) {
   event.preventDefault();
+  const mode = authMode;
   const email = byId('auth-email').value.trim();
   const password = byId('auth-password').value;
-  showStatus('auth-status', 'Signing in...', 'loading');
-  const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
-  if (error) {
-    showStatus('auth-status', error.message, 'error');
-    return;
+  const button = byId('auth-submit');
+  button.disabled = true;
+  showStatus('auth-status', AUTH_MODES[mode].busy, 'loading');
+  try {
+    const auth = supabaseClient.auth;
+    const { data, error } = await {
+      signin: () => auth.signInWithPassword({ email, password }),
+      signup: () => auth.signUp({ email, password }),
+      forgot: () => auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/` }),
+      reset: () => auth.updateUser({ password }),
+    }[mode]();
+    if (error) throw error;
+
+    if (mode === 'forgot') {
+      showStatus('auth-status', 'If that email has an account, a reset link is on its way. Check your spam folder too.', 'success');
+    } else if (mode === 'signup' && !data.session) {
+      // Email confirmation is switched on in Supabase.
+      setAuthMode('signin');
+      showStatus('auth-status', 'Account created. Please confirm your email, then sign in.', 'success');
+    } else {
+      window.location.href = '/dashboard';
+    }
+  } catch (error) {
+    showStatus('auth-status', authErrorMessage(error), 'error');
+  } finally {
+    button.disabled = false;
   }
-  state.session = data.session;
-  hideStatus('auth-status');
-  const modal = byId('auth-modal');
-  if (modal) modal.classList.remove('open');
-  window.location.href = '/dashboard';
 }
 
 async function handleSignOut() {
@@ -133,9 +167,68 @@ function requireAuthOrRedirect() {
   });
 }
 
-function openAuthModal() {
+function openAuthModal(mode = 'signin') {
   const modal = byId('auth-modal');
-  if (modal) modal.classList.add('open');
+  if (!modal) return;
+  setAuthMode(mode);
+  modal.classList.add('open');
+  byId(mode === 'reset' ? 'auth-password' : 'auth-email').focus();
+}
+
+function closeAuthModal() {
+  byId('auth-modal')?.classList.remove('open');
+}
+
+function setupAuthModal() {
+  const modal = byId('auth-modal');
+  if (!modal) return;
+  byId('auth-form').addEventListener('submit', handleAuthSubmit);
+  byId('auth-modal-close').addEventListener('click', closeAuthModal);
+  byId('auth-links').addEventListener('click', (e) => {
+    const link = e.target.closest('[data-auth-mode]');
+    if (link) {
+      setAuthMode(link.dataset.authMode);
+      byId('auth-email').focus();
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeAuthModal();
+  });
+  document.querySelectorAll('[data-open-auth]').forEach((el) => el.addEventListener('click', () => openAuthModal()));
+}
+
+// Ask before anything permanent. Resolves true only if the user confirms.
+// With `typeToConfirm`, the button stays off until that exact word is typed.
+function confirmDialog({ title, message, confirmLabel, typeToConfirm }) {
+  return new Promise((resolve) => {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'confirm-dialog glass-card-prominent';
+    dialog.innerHTML = `
+      <form method="dialog">
+        <h3>${escapeHtml(title)}</h3>
+        <p>${escapeHtml(message)}</p>
+        ${typeToConfirm ? `<label class="form-label" for="confirm-word">Type ${escapeHtml(typeToConfirm)} to confirm</label><input class="form-input" id="confirm-word" autocomplete="off" />` : ''}
+        <div class="confirm-actions">
+          <button class="btn btn-secondary" value="cancel" type="button">Cancel</button>
+          <button class="btn btn-danger" value="confirm" type="submit">${escapeHtml(confirmLabel)}</button>
+        </div>
+      </form>`;
+    const confirmButton = dialog.querySelector('[value="confirm"]');
+    const cancelButton = dialog.querySelector('[value="cancel"]');
+    const word = dialog.querySelector('#confirm-word');
+    if (word) {
+      confirmButton.disabled = true;
+      word.addEventListener('input', () => { confirmButton.disabled = word.value.trim() !== typeToConfirm; });
+    }
+    cancelButton.addEventListener('click', () => dialog.close('cancel'));
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      resolve(dialog.returnValue === 'confirm');
+    });
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    (word || cancelButton).focus();
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -228,9 +321,48 @@ function bindFileLabel(form) {
   input.addEventListener('change', () => { label.textContent = input.files[0]?.name || prompt; });
 }
 
-async function deleteDocument(documentId) {
-  await api(`/api/documents/${documentId}`, { method: 'DELETE' });
-  await loadDocuments('chat-document-select');
+// Confirm, delete, then refresh the list. Errors appear in place of the button.
+async function confirmAndDelete(button, { name, message, path, reload }) {
+  const confirmed = await confirmDialog({ title: `Delete ${name}?`, message, confirmLabel: 'Delete' });
+  if (!confirmed) return;
+  button.disabled = true;
+  try {
+    await api(path, { method: 'DELETE' });
+    await reload();
+  } catch (error) {
+    button.disabled = false;
+    const note = document.createElement('span');
+    note.className = 'text-error';
+    note.textContent = error.message;
+    button.before(note);
+    setTimeout(() => note.remove(), 6000);
+  }
+}
+
+async function deleteAccount() {
+  const confirmed = await confirmDialog({
+    title: 'Delete your account?',
+    message: 'This permanently deletes your documents, chats, generated files and login. It cannot be undone.',
+    confirmLabel: 'Delete everything',
+    typeToConfirm: 'DELETE',
+  });
+  if (!confirmed) return;
+  const button = byId('delete-account-btn');
+  button.disabled = true;
+  button.textContent = 'Deleting...';
+  try {
+    await api('/api/account', { method: 'DELETE' });
+    await supabaseClient.auth.signOut({ scope: 'local' });
+    window.location.href = '/';
+  } catch (error) {
+    button.disabled = false;
+    button.textContent = 'Delete my account';
+    const note = document.createElement('p');
+    note.className = 'text-error';
+    note.textContent = error.message;
+    button.after(note);
+    setTimeout(() => note.remove(), 8000);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -250,7 +382,7 @@ function appendUserMessage(container, text) {
 }
 
 function appendStreamingMessage(container) {
-  if (!container) return { appendToken: () => {}, finalize: () => '' };
+  if (!container) return { appendToken: () => {}, fail: () => {}, finalize: () => '' };
   const empty = container.querySelector('.chatbot-empty');
   if (empty) empty.remove();
   const div = document.createElement('div');
@@ -258,19 +390,36 @@ function appendStreamingMessage(container) {
   const bubble = document.createElement('div');
   bubble.className = 'chatbot-bubble chatbot-bubble-assistant';
   const textDiv = document.createElement('div');
-  textDiv.className = 'chatbot-text chatbot-streaming';
+  textDiv.className = 'chatbot-text chatbot-thinking';
+  textDiv.setAttribute('role', 'status');
+  textDiv.textContent = 'Thinking…';
+  const slowTimer = setTimeout(() => { textDiv.textContent = 'Still working. This can take a little longer when the site is busy…'; }, 6000);
   bubble.appendChild(textDiv);
   div.appendChild(bubble);
   container.appendChild(div);
   container.scrollTop = container.scrollHeight;
   let rawText = '';
+  function stopThinking() {
+    clearTimeout(slowTimer);
+    textDiv.removeAttribute('role');
+    textDiv.classList.remove('chatbot-thinking');
+  }
   return {
+    fail(message) {
+      this.appendToken(`${rawText ? '\n\n' : ''}Sorry — ${message}`);
+      this.finalize();
+    },
     appendToken(token) {
+      if (!rawText) {
+        stopThinking();
+        textDiv.classList.add('chatbot-streaming');
+      }
       rawText += token;
       textDiv.textContent = rawText;
       container.scrollTop = container.scrollHeight;
     },
     finalize(sources) {
+      if (!rawText) this.appendToken('Sorry — no answer came back. Please try again.');
       textDiv.classList.remove('chatbot-streaming');
       textDiv.classList.add('chatbot-markdown');
       textDiv.innerHTML = renderMarkdown(rawText);
@@ -290,7 +439,7 @@ function appendStreamingMessage(container) {
   };
 }
 
-async function streamChat(endpoint, body, container) {
+async function streamChat(endpoint, body, streaming) {
   const token = await getAccessToken();
   const response = await fetch(`${cfg.API_BASE_URL}${endpoint}`, {
     method: 'POST',
@@ -302,7 +451,6 @@ async function streamChat(endpoint, body, container) {
     throw new Error(errData.detail || 'Request failed');
   }
 
-  const streaming = appendStreamingMessage(container);
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
@@ -336,24 +484,27 @@ async function handleAsk(event, { messagesId, inputId, documentSelectId, lawOnly
   event.preventDefault();
   const input = byId(inputId);
   const question = input.value.trim();
-  if (!question) return;
+  const sendButton = event.target.querySelector('[type="submit"]');
+  if (!question || sendButton.disabled) return;
   input.value = '';
+  sendButton.disabled = true;
 
   const container = byId(messagesId);
   appendUserMessage(container, question);
 
   const documentId = documentSelectId ? byId(documentSelectId)?.value : null;
+  const streaming = appendStreamingMessage(container);
 
   try {
     if (!lawOnly && documentId) {
-      await streamChat('/api/chat/stream', { document_id: Number(documentId), question }, container);
+      await streamChat('/api/chat/stream', { document_id: Number(documentId), question }, streaming);
     } else {
-      await streamChat('/api/law/ask/stream', { question }, container);
+      await streamChat('/api/law/ask/stream', { question }, streaming);
     }
   } catch (error) {
-    const streaming = appendStreamingMessage(container);
-    streaming.appendToken(`Sorry — ${error.message}`);
-    streaming.finalize();
+    streaming.fail(error.message === 'Failed to fetch' ? "we couldn't reach the server. Please try again." : error.message);
+  } finally {
+    sendButton.disabled = false;
   }
 }
 
@@ -466,14 +617,49 @@ async function handleGenerate(event, forceGenerate = false) {
       preview.querySelector('.generator-preview-text').innerHTML = renderMarkdown(data.preview);
       preview.querySelector('[data-download-url]').dataset.downloadUrl = data.download_url;
     }
+    loadGenerated();
   } catch (error) {
     showStatus(statusId, error.message, 'error');
   }
 }
 
+const TEMPLATE_NAMES = { legal_notice: 'Legal Notice', complaint_letter: 'Complaint Letter', nda: 'NDA', rental_agreement: 'Rental Agreement' };
+
+async function loadGenerated() {
+  const container = byId('generated-list');
+  if (!container) return;
+  try {
+    const { generated_documents: docs } = await api('/api/generated-documents');
+    container.innerHTML = docs.length
+      ? docs.map((doc) => {
+        const name = TEMPLATE_NAMES[doc.template_type] || doc.template_type;
+        const created = new Date(doc.created_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+        return `
+          <div class="doc-list-item">
+            <span>${escapeHtml(name)} <span class="text-muted">· ${escapeHtml(created)}</span></span>
+            <span class="doc-actions">
+              <button type="button" class="btn btn-secondary btn-sm" data-download-generated="${doc.id}">Download</button>
+              <button type="button" class="btn-icon" data-delete-generated="${doc.id}" data-name="${escapeHtml(name)}" aria-label="Delete ${escapeHtml(name)} from ${escapeHtml(created)}">✕</button>
+            </span>
+          </div>`;
+      }).join('')
+      : '<div class="text-muted">Nothing generated yet.</div>';
+  } catch (error) {
+    container.innerHTML = `<div class="text-error">${escapeHtml(error.message)}</div>`;
+  }
+}
+
 async function downloadGenerated(downloadPath) {
-  const { url } = await api(downloadPath);
-  window.open(url, '_blank');
+  // Open the tab during the click itself; browsers block popups opened after a wait.
+  const tab = window.open('', '_blank');
+  try {
+    const { url } = await api(downloadPath);
+    if (tab) tab.location.href = url;
+    else window.location.href = url;
+  } catch (error) {
+    tab?.close();
+    showStatus('generator-status', error.message, 'error');
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -495,12 +681,18 @@ async function bootstrap() {
     requireAuthOrRedirect();
   }
 
-  document.getElementById('signup-form')?.addEventListener('submit', handleSignUp);
-  document.getElementById('signin-form')?.addEventListener('submit', handleSignIn);
+  setupAuthModal();
   document.getElementById('nav-logout-btn')?.addEventListener('click', handleSignOut);
-  document.querySelectorAll('[data-open-auth]').forEach((el) => el.addEventListener('click', openAuthModal));
 
   if (page === 'landing') {
+    if (arrivedFromResetLink && state.session) {
+      openAuthModal('reset');
+    } else if (authLinkError) {
+      openAuthModal('forgot');
+      showStatus('auth-status', `${authLinkError}. Please request a new link.`, 'error');
+    } else if (new URLSearchParams(window.location.search).has('auth') && !state.session) {
+      openAuthModal();
+    }
     const question = byId('landing-question');
     if (state.session) {
       question.readOnly = false;
@@ -537,8 +729,16 @@ async function bootstrap() {
     });
     document.getElementById('document-list')?.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-delete-doc]');
-      if (btn) deleteDocument(Number(btn.dataset.deleteDoc));
+      if (!btn) return;
+      const doc = state.documents.find((d) => d.id === Number(btn.dataset.deleteDoc));
+      confirmAndDelete(btn, {
+        name: doc ? doc.filename : 'this document',
+        message: 'The file, its text and its chats will be permanently deleted.',
+        path: `/api/documents/${btn.dataset.deleteDoc}`,
+        reload: () => loadDocuments(),
+      });
     });
+    byId('delete-account-btn')?.addEventListener('click', deleteAccount);
   }
 
   if (page === 'chat') {
@@ -560,6 +760,20 @@ async function bootstrap() {
   }
 
   if (page === 'generator') {
+    loadGenerated();
+    byId('generated-list')?.addEventListener('click', (e) => {
+      const download = e.target.closest('[data-download-generated]');
+      if (download) downloadGenerated(`/api/download/${download.dataset.downloadGenerated}`);
+      const del = e.target.closest('[data-delete-generated]');
+      if (del) {
+        confirmAndDelete(del, {
+          name: `this ${del.dataset.name}`,
+          message: 'The PDF will be permanently deleted. Download it first if you need a copy.',
+          path: `/api/generated-documents/${del.dataset.deleteGenerated}`,
+          reload: loadGenerated,
+        });
+      }
+    });
     document.querySelectorAll('.doc-type-card').forEach((card) => {
       card.addEventListener('click', () => {
         document.querySelectorAll('.doc-type-card').forEach((c) => c.classList.remove('active'));

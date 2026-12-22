@@ -22,6 +22,19 @@ def delete_document_file(db: Client, storage_path: str) -> None:
     db.storage.from_(DOCUMENTS_BUCKET).remove([storage_path])
 
 
+def delete_generated_file(db: Client, storage_path: str) -> None:
+    db.storage.from_(GENERATED_BUCKET).remove([storage_path])
+
+
+def delete_all_user_files(db: Client, user_id: str) -> None:
+    """Remove every file in the user's folder in both buckets."""
+    for bucket in (DOCUMENTS_BUCKET, GENERATED_BUCKET):
+        files = db.storage.from_(bucket)
+        while names := [item["name"] for item in files.list(user_id, {"limit": 100})]:
+            if not files.remove([f"{user_id}/{name}" for name in names]):
+                raise RuntimeError(f"Could not remove files from the {bucket} bucket")
+
+
 def upload_generated_file(db: Client, user_id: str, storage_name: str, content: bytes) -> str:
     path = f"{user_id}/{storage_name}"
     db.storage.from_(GENERATED_BUCKET).upload(

@@ -259,6 +259,39 @@ def generated_documents(ctx=Depends(get_db)) -> dict[str, Any]:
     return {"generated_documents": db.list_generated_documents(dbc, user.id)}
 
 
+@app.delete("/api/generated-documents/{file_id}")
+def delete_generated_document(file_id: int, ctx=Depends(get_db)) -> dict[str, str]:
+    dbc, user = ctx
+    record = db.get_generated_document(dbc, file_id)
+    if not record or record["user_id"] != user.id:
+        raise HTTPException(status_code=404, detail="File not found")
+    # Row first: if that is refused, the file must stay downloadable.
+    if not db.delete_generated_document(dbc, file_id):
+        raise HTTPException(status_code=503, detail="Deleting isn't available right now. Nothing was deleted.")
+    storage.delete_generated_file(dbc, record["storage_path"])
+    return {"message": "Document deleted successfully"}
+
+
+@app.delete("/api/account")
+def delete_account(ctx=Depends(get_db)) -> dict[str, str]:
+    """Permanently delete the caller's files, data and login."""
+    dbc, user = ctx
+    try:
+        db.delete_account(dbc, confirm=False)  # check it's installed before removing files
+    except Exception as exc:
+        print(f"[ACCOUNT] Deletion unavailable: {exc}")
+        raise HTTPException(status_code=503, detail="Account deletion isn't available right now. Nothing was deleted.") from exc
+    try:
+        storage.delete_all_user_files(dbc, user.id)
+        deleted = db.delete_account(dbc, confirm=True)
+    except Exception as exc:
+        print(f"[ACCOUNT] Deletion failed part-way: {exc}")
+        deleted = False
+    if not deleted:
+        raise HTTPException(status_code=500, detail="We couldn't finish deleting your account. Some files may already be gone. Please try again.")
+    return {"message": "Account deleted"}
+
+
 @app.get("/api/download/{file_id}")
 def download(file_id: int, ctx=Depends(get_db)) -> dict[str, str]:
     dbc, user = ctx

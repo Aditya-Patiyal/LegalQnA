@@ -126,3 +126,41 @@
   max-height: 400px;
   overflow-y: auto;
 }
+
+/* Sign-in popup modes */
+.auth-hint { margin-bottom: 16px; font-size: 0.875rem; }
+.auth-hint:empty { display: none; }
+.auth-links { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.auth-link {
+  background: none;
+  border: none;
+  padding: 4px 0;
+  color: var(--primary);
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+.auth-link:hover { text-decoration: underline; }
+
+.btn:disabled, .btn-icon:disabled, .chatbot-send-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.confirm-dialog {
+  width: min(440px, 90vw);
+  margin: auto;
+  padding: 28px;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.confirm-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+.confirm-dialog p { margin: 12px 0 16px; color: var(--text-secondary); }
+.confirm-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 20px; }
+
+.doc-list-item > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.doc-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.account-card { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; }
+.page-title { overflow-wrap: anywhere; }
+@media (max-width: 640px) { .page-title [data-auth-name] { display: block; font-size: 1.1rem; } }
+
+.chatbot-thinking { color: var(--text-secondary); animation: thinking 1.4s ease-in-out infinite; }
+@keyframes thinking { 50% { opacity: 0.65; } }
+@media (prefers-reduced-motion: reduce) { .chatbot-thinking { animation: none; } }

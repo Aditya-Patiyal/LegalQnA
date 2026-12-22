@@ -139,20 +139,18 @@
       </footer>
     </div>
 
-    <div class="auth-modal" id="auth-modal">
+    <div class="auth-modal" id="auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-title">
       <div class="auth-modal-card glass-card-prominent">
-        <button type="button" class="chatbot-collapse-btn" id="auth-modal-close">✕</button>
-        <h3>Sign in to Legal AI</h3>
-        <div class="form-group"><label class="form-label" for="auth-email">Email</label><input class="form-input" id="auth-email" type="email" required /></div>
-        <div class="form-group"><label class="form-label" for="auth-password">Password</label><input class="form-input" id="auth-password" type="password" required minlength="6" /></div>
-        <form id="signin-form">
-          <button class="btn btn-primary" type="submit" style="width:100%;">Sign In</button>
+        <button type="button" class="chatbot-collapse-btn" id="auth-modal-close" aria-label="Close">✕</button>
+        <h3 id="auth-title">Sign in to Legal AI</h3>
+        <form id="auth-form">
+          <p class="text-muted auth-hint" id="auth-hint"></p>
+          <div class="form-group" id="auth-email-group"><label class="form-label" for="auth-email">Email</label><input class="form-input" id="auth-email" name="email" type="email" autocomplete="email" required /></div>
+          <div class="form-group" id="auth-password-group"><label class="form-label" for="auth-password" id="auth-password-label">Password</label><input class="form-input" id="auth-password" name="password" type="password" autocomplete="current-password" required minlength="6" /></div>
+          <button class="btn btn-primary" type="submit" id="auth-submit" style="width:100%;">Sign In</button>
         </form>
-        <button class="btn btn-secondary" type="button" id="signup-trigger" style="width:100%; margin-top:8px;">New here? Create an account</button>
-        <form id="signup-form" style="display:none;">
-          <button class="btn btn-primary" type="submit" style="width:100%;">Create Account</button>
-        </form>
-        <div id="auth-status" class="form-status"></div>
+        <div id="auth-status" class="form-status" role="status"></div>
+        <div class="auth-links" id="auth-links"></div>
       </div>
     </div>
 
@@ -161,15 +159,5 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="/config.js"></script>
     <script src="/script.js"></script>
-    <script>
-      document.getElementById('auth-modal-close')?.addEventListener('click', () => byId('auth-modal').classList.remove('open'));
-      document.getElementById('signup-trigger')?.addEventListener('click', () => {
-        document.getElementById('signin-form').style.display = 'none';
-        document.getElementById('signup-form').style.display = '';
-      });
-      if (new URLSearchParams(window.location.search).get('auth')) {
-        document.addEventListener('DOMContentLoaded', () => document.getElementById('auth-modal')?.classList.add('open'));
-      }
-    </script>
   </body>
 </html>
